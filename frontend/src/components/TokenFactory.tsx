@@ -2,69 +2,123 @@
 
 import { useState } from 'react';
 import { useWriteContract, useWaitForTransactionReceipt, useAccount } from 'wagmi';
+// ↑ wagmi のフック群
+//   useAccount               → 現在接続中のウォレット情報（アドレス・接続状態）
+//   useWriteContract         → コントラクトへの書き込み（トランザクション送信）
+//   useWaitForTransactionReceipt → TX がブロックに含まれるまで待つ
+
 import { motion, AnimatePresence } from 'framer-motion';
 import { Coins, CheckCircle, Copy, Loader2, AlertCircle } from 'lucide-react';
 import { FACTORY_ADDRESS, FACTORY_ABI } from '@/config/contracts';
 
+// ── 型定義 ────────────────────────────────────────────────────────────────────
+// デプロイ済みトークンの記録（UI上の履歴表示用）
 interface DeployedToken {
-  name: string;
-  symbol: string;
-  supply: string;
+  name:     string;
+  symbol:   string;
+  supply:   string;
   decimals: string;
-  txHash: string;
+  txHash:   string; // トランザクションハッシュ（ブロックチェーン上の証拠）
 }
 
+// ════════════════════════════════════════════════════════════
+// TokenFactory — ERC-20 トークンをデプロイするフォームコンポーネント
+//
+// 処理の流れ:
+//   ① フォーム入力 → deploy() 呼び出し
+//   ② useWriteContract → MetaMask ポップアップ（ユーザーが署名）
+//   ③ 署名済みTXが Hardhat に送信される
+//   ④ Hardhat がマイニングして TokenFactory.createToken() を実行
+//   ⑤ useWaitForTransactionReceipt が isSuccess=true を検知
+//   ⑥ 「デプロイ成功！」カードがアニメーションで表示される
+// ════════════════════════════════════════════════════════════
 export default function TokenFactory() {
+
+  // 接続中ウォレットの情報（isConnected が false なら MetaMask 未接続）
   const { isConnected } = useAccount();
+
+  // フォームの入力値をまとめて管理する state
   const [form, setForm] = useState({
-    name: '',
-    symbol: '',
-    supply: '1000000',
-    decimals: '18',
+    name:     '',         // トークン名
+    symbol:   '',         // シンボル（自動で大文字化）
+    supply:   '1000000', // 発行枚数（デフォルト 100 万）
+    decimals: '18',      // 小数桁数（ETH 標準は 18）
   });
+
+  // デプロイ完了したトークンの履歴（画面下部に並べて表示）
   const [history, setHistory] = useState<DeployedToken[]>([]);
+
+  // コピーしたTXハッシュを 2 秒間「コピー済み」と表示するための state
   const [copiedHash, setCopiedHash] = useState('');
+
+  // 同じTXを二重に履歴追加しないためのガード（isSuccess は複数回発火することがある）
   const [savedTx, setSavedTx] = useState('');
 
+  // ── wagmi フック ───────────────────────────────────────────────────────────
+  // writeContract  : コントラクト関数を呼び出す。呼ぶと MetaMask が開く。
+  // txHash         : 承認されたTXのハッシュ（確定前から取得できる）
+  // isPending      : MetaMask 承認待ち中 = true
+  // error          : 承認拒否・ガス不足など
+  // reset          : フックの状態をリセット（次のデプロイに備える）
   const { writeContract, data: txHash, isPending, error, reset } = useWriteContract();
+
+  // txHash をもとに「ブロックに含まれたか」をポーリングで確認する
+  // isConfirming : マイニング待ち中 = true
+  // isSuccess    : ブロックに含まれ確定した = true
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
 
-  // デプロイ成功時に履歴へ追加（1回だけ）
+  // ── デプロイ成功時の副作用（レンダー中に直接記述） ───────────────────────
+  // isSuccess が true になったタイミングで履歴に追加する。
+  // savedTx でガードして重複追加を防ぐ（isSuccess は複数回 true になりうる）。
   if (isSuccess && txHash && txHash !== savedTx) {
     setSavedTx(txHash);
     setHistory(prev => [{
-      name: form.name,
-      symbol: form.symbol,
-      supply: form.supply,
+      name:     form.name,
+      symbol:   form.symbol,
+      supply:   form.supply,
       decimals: form.decimals,
       txHash,
     }, ...prev]);
+    // 次のデプロイに備えてトークン名とシンボルだけクリア
     setForm(f => ({ ...f, name: '', symbol: '' }));
   }
 
+  // ── デプロイ実行 ──────────────────────────────────────────────────────────
   const deploy = () => {
-    if (!form.name || !form.symbol || !form.supply) return;
-    reset();
-    setSavedTx('');
+    if (!form.name || !form.symbol || !form.supply) return; // 入力バリデーション
+    reset();       // 前回の状態をリセット（エラー表示を消す）
+    setSavedTx(''); // 重複ガードもリセット
+
+    // コントラクトへの書き込みを指示する
+    // wagmi がデータをエンコードして MetaMask に渡す
     writeContract({
-      address: FACTORY_ADDRESS,
-      abi: FACTORY_ABI,
-      functionName: 'createToken',
-      args: [form.name, form.symbol, BigInt(form.supply), Number(form.decimals)],
+      address:      FACTORY_ADDRESS,   // TokenFactory のアドレス
+      abi:          FACTORY_ABI,       // 関数定義（引数の型情報）
+      functionName: 'createToken',     // 呼び出す関数名
+      args: [
+        form.name,                     // string
+        form.symbol,                   // string
+        BigInt(form.supply),           // uint256 → JS の number は精度不足なので BigInt に変換
+        Number(form.decimals),         // uint8
+      ],
     });
   };
 
+  // ── TX ハッシュをクリップボードにコピー ──────────────────────────────────
   const copy = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopiedHash(text);
-    setTimeout(() => setCopiedHash(''), 2000);
+    setTimeout(() => setCopiedHash(''), 2000); // 2 秒後に「コピー済み」を消す
   };
 
+  // MetaMask 承認待ち OR ブロック確認待ち = ローディング中
   const isLoading = isPending || isConfirming;
 
+  // ── JSX ──────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6">
-      {/* ヘッダー */}
+
+      {/* ─── ヘッダー ──────────────────────────────────────────────────── */}
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-xl bg-eth-blue/15 flex items-center justify-center shrink-0">
           <Coins className="w-5 h-5 text-eth-blue" />
@@ -77,7 +131,7 @@ export default function TokenFactory() {
         </div>
       </div>
 
-      {/* 未接続警告 */}
+      {/* ─── 未接続警告（MetaMask が繋がっていない間だけ表示）─────────── */}
       {!isConnected && (
         <div className="flex items-start gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-3.5 text-sm text-yellow-300">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -88,9 +142,11 @@ export default function TokenFactory() {
         </div>
       )}
 
-      {/* フォーム */}
+      {/* ─── デプロイフォーム ────────────────────────────────────────────── */}
       <div className="rounded-xl border border-chain-border bg-chain-card p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+          {/* トークン名: ERC-20 の name() 関数が返す文字列になる */}
           <label className="block">
             <span className="text-sm text-slate-400 mb-1.5 block">トークン名</span>
             <input
@@ -101,6 +157,8 @@ export default function TokenFactory() {
               className="w-full bg-chain-bg border border-chain-border rounded-lg px-3 py-2.5 text-white placeholder-slate-600 focus:border-eth-blue focus:outline-none transition-colors"
             />
           </label>
+
+          {/* シンボル: "ETH" や "USDC" のような略称。大文字に自動変換 */}
           <label className="block">
             <span className="text-sm text-slate-400 mb-1.5 block">シンボル</span>
             <input
@@ -113,7 +171,10 @@ export default function TokenFactory() {
             />
           </label>
         </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+          {/* 発行枚数: コントラクトに uint256 で渡す（BigInt に変換される） */}
           <label className="block">
             <span className="text-sm text-slate-400 mb-1.5 block">発行枚数</span>
             <input
@@ -124,6 +185,8 @@ export default function TokenFactory() {
               className="w-full bg-chain-bg border border-chain-border rounded-lg px-3 py-2.5 text-white placeholder-slate-600 focus:border-eth-blue focus:outline-none transition-colors"
             />
           </label>
+
+          {/* Decimals: 内部の最小単位。ETH は 18 = 1ETH を 10^18 に分割できる */}
           <label className="block">
             <span className="text-sm text-slate-400 mb-1.5 block">小数桁数 (Decimals)</span>
             <select
@@ -139,6 +202,9 @@ export default function TokenFactory() {
           </label>
         </div>
 
+        {/* ─── デプロイボタン ────────────────────────────────────────────
+            状態によってボタンのラベルが変化する:
+            初期 → MetaMask承認待ち → ブロック確認中 → 完了（ボタンリセット）  */}
         <button
           onClick={deploy}
           disabled={!isConnected || isLoading || !form.name || !form.symbol}
@@ -153,6 +219,7 @@ export default function TokenFactory() {
           )}
         </button>
 
+        {/* エラー表示（MetaMask で拒否・ガス不足など）*/}
         {error && (
           <p className="text-red-400 text-sm bg-red-400/5 border border-red-400/20 rounded-lg p-3">
             {error.message.split('\n')[0]}
@@ -160,13 +227,14 @@ export default function TokenFactory() {
         )}
       </div>
 
-      {/* デプロイ履歴 */}
+      {/* ─── デプロイ成功履歴（アニメーション付きで上に積み上がる）────── */}
       <AnimatePresence>
         {history.map((token) => (
           <motion.div
             key={token.txHash}
+            // 下からフェードインで登場するアニメーション
             initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            animate={{ opacity: 1, scale: 1,    y: 0  }}
             className="rounded-xl border border-success-green/30 bg-success-green/5 p-4"
           >
             <div className="flex items-center gap-2 mb-3">
@@ -187,6 +255,8 @@ export default function TokenFactory() {
                 <div className="text-white font-medium">{Number(token.supply).toLocaleString()}</div>
               </div>
             </div>
+
+            {/* TX ハッシュ: ブロックチェーン上の取引証明。コピーして Explorer で確認できる */}
             <div className="flex items-center gap-2 bg-chain-bg rounded-lg px-3 py-2">
               <span className="text-slate-500 text-xs whitespace-nowrap">TX Hash:</span>
               <span className="hash text-slate-300 text-xs flex-1 truncate">{token.txHash}</span>
@@ -204,7 +274,7 @@ export default function TokenFactory() {
         ))}
       </AnimatePresence>
 
-      {/* ERC-20解説 */}
+      {/* ─── 学習解説パネル ──────────────────────────────────────────────── */}
       <div className="rounded-xl border border-chain-border bg-chain-card p-4 text-sm text-slate-400 space-y-1">
         <p className="text-white font-medium mb-2">💡 ERC-20 とは？</p>
         <p><span className="text-eth-blue">ERC-20</span> はイーサリアム上のトークン標準規格です。</p>
