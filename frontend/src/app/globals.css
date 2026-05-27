@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #080b1a;
+  --card: #0d1124;
+  --border: #1a2040;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg);
+  color: #e2e8f0;
+}
+
+/* Hash / monospace text */
+.hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+/* Glow effects */
+.glow-eth { box-shadow: 0 0 24px #627EEA30; }
+.glow-btc { box-shadow: 0 0 24px #F7931A30; }
+.glow-cyan { box-shadow: 0 0 24px #00d4ff30; }
+
+/* Block chain connector */
+.chain-line {
+  background: linear-gradient(90deg, #627EEA, #8b5cf6);
+  height: 2px;
+  flex: 1;
+}
+
+/* Animated block entry */
+@keyframes blockSlide {
+  from { opacity: 0; transform: translateX(50px) scale(0.9); }
+  to   { opacity: 1; transform: translateX(0) scale(1); }
+}
+.block-slide { animation: blockSlide 0.35s ease-out; }
+
+/* Mining hash flicker */
+@keyframes hashFlicker {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+.hash-flicker { animation: hashFlicker 0.15s linear infinite; }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #627EEA; }
