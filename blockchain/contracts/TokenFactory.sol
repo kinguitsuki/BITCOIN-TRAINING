@@ -79,6 +79,10 @@ contract TokenFactory {
         //    これにより、ユーザーだけが mint() を呼べるようになる
         token.transferOwnership(msg.sender);
 
+        // 発行分は、コンストラクターの msg.sender = この Factory に入っている。
+        // 作成者に渡さないと、Factory に残ったまま誰も動かせなくなる(修正前の不具合)。
+        require(token.transfer(msg.sender, token.balanceOf(address(this))), "initial supply transfer failed");
+
         // ③ 作成履歴を永続保存（このデータはブロックチェーンに永久に残る）
         tokens.push(TokenInfo({
             tokenAddress: address(token),

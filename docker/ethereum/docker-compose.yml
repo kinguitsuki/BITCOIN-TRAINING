@@ -1,0 +1,21 @@
+# 手元で動かす Ethereum チェーン(geth の開発モード)。手順は docs/05_ETHEREUM_CHAIN_SETUP.md。
+#   起動:  docker compose -f docker/ethereum/docker-compose.yml up -d
+#   停止:  docker compose -f docker/ethereum/docker-compose.yml down        (-v を付けるとチェーンの中身も消える)
+services:
+  geth:
+    image: ethereum/client-go:stable
+    command:
+      - --dev                          # 開発モード: 資金入りのアカウントが 1 つできる。取引が来たときだけブロックを作る
+      - --dev.gaslimit=30000000        # 最新フォームではコントラクト作成のガスが増えているため、ブロックの上限を広げる
+      - --http
+      - --http.addr=0.0.0.0
+      - --http.api=eth,net,web3,debug
+      - --http.vhosts=*
+      - --http.corsdomain=*
+      - --datadir=/data
+    ports:
+      - "127.0.0.1:8545:8545"          # 自分の PC からだけ接続できる(外部には公開しない)
+    volumes:
+      - geth_data:/data
+volumes:
+  geth_data:
