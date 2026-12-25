@@ -44,4 +44,15 @@ jobs:
           cache: npm
           cache-dependency-path: blockchain/package-lock.json
       - run: npm ci
-      - run: npx hardhat test
+      - name: hardhat test
+        shell: bash
+        run: |
+          set +e
+          npx hardhat test 2>&1 | tee ../hardhat.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            # 失敗時は出力の末尾を注釈にも出す（ログは未ログインでは読めないため、原因の切り分け用）
+            msg=$(tail -n 25 ../hardhat.log | head -c 3500 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            echo "::error title=hardhat test failed::${msg}"
+          fi
+          exit $code
