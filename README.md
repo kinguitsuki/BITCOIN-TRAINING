@@ -1,5 +1,7 @@
 # ⛓ ChainLab — ブロックチェーン学習プラットフォーム
 
+> English summary: [README.en.md](README.en.md)
+
 Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚的・インタラクティブ**に学べる Web アプリ。
 
 ```
