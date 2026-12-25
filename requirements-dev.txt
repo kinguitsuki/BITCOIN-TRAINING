@@ -1,0 +1,4 @@
+# テスト用。 pip install -r requirements-dev.txt
+-r backend/requirements.txt
+pytest==9.2.0
+httpx==0.27.2      # fastapi.testclient が使う（fastapi 0.109 は httpx 0.28 以降と組み合わせられない）

@@ -56,7 +56,7 @@ def test_merkle_branch_proves_inclusion():
 # ── チェーン: 正常系 ───────────────────────────────────────
 @pytest.fixture
 def chain():
-    return Chain(Params(halving_interval=5, retarget_interval=4))
+    return Chain(Params(halving_interval=5, retarget_interval=4, coinbase_maturity=1))
 
 
 def test_mining_pays_reward_and_transfer_with_change_and_fee(chain):
@@ -147,7 +147,7 @@ def test_tampered_block_fails_pow_or_merkle(chain):
     block = chain.mine_block(w.address)
     forged = Block(replace(block.header), [Tx(block.txs[0].inputs, [TxOut(5000 * COIN, w.address)], block.txs[0].memo)])
     with pytest.raises(InvalidBlock):
-        Chain(Params(halving_interval=5, retarget_interval=4)).add_block(forged)
+        Chain(Params(halving_interval=5, retarget_interval=4, coinbase_maturity=1)).add_block(forged)
 
 
 # ── フォーク: 最大仕事量の鎖が勝つ(リオーグ)───────────────

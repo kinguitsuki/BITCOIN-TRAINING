@@ -1,13 +1,16 @@
 """ウォレット = 秘密鍵を持ち、署名できる人。残高はチェーンの UTXO から数える(ウォレットは持たない)。"""
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .crypto import N, address_from_pubkey, point_mul, pubkey_bytes
+from .crypto import N, address_from_pubkey, check_private_key, point_mul, pubkey_bytes
 
 
 @dataclass
 class Wallet:
-    priv: int
+    priv: int = field(repr=False)      # print やログ、例外の表示に秘密鍵を出さない
+
+    def __post_init__(self):
+        check_private_key(self.priv)
 
     @classmethod
     def new(cls) -> "Wallet":

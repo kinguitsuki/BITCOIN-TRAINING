@@ -1,5 +1,9 @@
 !.env.example
 *.pyc
+.deployed
+.launcher-logs/
+*.tsbuildinfo
+next-env.d.ts
 .DS_Store
 .env
 .env.*

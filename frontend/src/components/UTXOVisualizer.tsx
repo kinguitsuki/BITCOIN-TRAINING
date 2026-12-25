@@ -333,7 +333,7 @@ export default function UTXOVisualizer() {
         <p className="text-white font-medium mb-2">💡 UTXO モデルとは？</p>
         <p>ビットコインは銀行口座のように「残高」を記録しません。代わりに <span className="text-btc-orange">UTXO（未使用トランザクション出力）</span> の集合で所有を管理します。</p>
         <p>送金時は自分のUTXOを<span className="text-accent-cyan">全額消費</span>し、受取人向けと自分へのお釣り用の新しいUTXOを作成します。</p>
-        <p>コインは増えも減りもせず、所有権だけが移転します（これが「ビットコイン」という名前の由来）。</p>
+        <p>送金ではコインの総量は増えません。入力の合計と出力の合計の差は手数料になり、採掘者が受け取ります（この画面では手数料 0 です）。</p>
       </div>
     </div>
   );

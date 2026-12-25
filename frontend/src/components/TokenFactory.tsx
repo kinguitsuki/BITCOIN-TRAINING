@@ -21,6 +21,19 @@ interface DeployedToken {
   txHash:   string; // トランザクションハッシュ（ブロックチェーン上の証拠）
 }
 
+// 発行枚数の検証。問題があればメッセージを、なければ null を返す。
+// BigInt('1.5') や BigInt('1e6') は例外を投げるので、渡す前に「正の整数の文字列」であることを確かめる。
+// 上限: コントラクトは supply × 10^decimals を uint256 で計算するため、それが 2^256（約 1.16×10^77）未満であること。
+// ここでは切りのよい 10^77 で止める。
+function supplyError(supply: string, decimals: string): string | null {
+  if (!/^[0-9]+$/.test(supply)) return '発行枚数は、小数点や記号のない整数で入力してください。';
+  if (BigInt(supply) === BigInt(0)) return '発行枚数は 1 以上にしてください。';
+  if (BigInt(supply) * BigInt('1' + '0'.repeat(Number(decimals))) >= BigInt('1' + '0'.repeat(77))) {
+    return '発行枚数が大きすぎます。';
+  }
+  return null;
+}
+
 // ════════════════════════════════════════════════════════════
 // TokenFactory — ERC-20 トークンをデプロイするフォームコンポーネント
 //
@@ -83,9 +96,11 @@ export default function TokenFactory() {
     setForm(f => ({ ...f, name: '', symbol: '' }));
   }
 
+  const invalidSupply = supplyError(form.supply, form.decimals);
+
   // ── デプロイ実行 ──────────────────────────────────────────────────────────
   const deploy = () => {
-    if (!form.name || !form.symbol || !form.supply) return; // 入力バリデーション
+    if (!form.name || !form.symbol || invalidSupply) return; // 入力バリデーション
     reset();       // 前回の状態をリセット（エラー表示を消す）
     setSavedTx(''); // 重複ガードもリセット
 
@@ -178,12 +193,15 @@ export default function TokenFactory() {
           <label className="block">
             <span className="text-sm text-slate-400 mb-1.5 block">発行枚数</span>
             <input
-              type="number"
+              // type="number" だと 1e6 や 1.5 も入り、不正な入力は空文字に見えるため、テキストで受けて検証する
+              type="text"
+              inputMode="numeric"
               value={form.supply}
-              onChange={e => setForm(f => ({ ...f, supply: e.target.value }))}
-              min="1"
+              onChange={e => setForm(f => ({ ...f, supply: e.target.value.trim() }))}
+              aria-invalid={invalidSupply !== null}
               className="w-full bg-chain-bg border border-chain-border rounded-lg px-3 py-2.5 text-white placeholder-slate-600 focus:border-eth-blue focus:outline-none transition-colors"
             />
+            {invalidSupply && <span role="alert" className="text-red-400 text-xs mt-1 block">{invalidSupply}</span>}
           </label>
 
           {/* Decimals: 内部の最小単位。ETH は 18 = 1ETH を 10^18 に分割できる */}
@@ -207,7 +225,7 @@ export default function TokenFactory() {
             初期 → MetaMask承認待ち → ブロック確認中 → 完了（ボタンリセット）  */}
         <button
           onClick={deploy}
-          disabled={!isConnected || isLoading || !form.name || !form.symbol}
+          disabled={!isConnected || isLoading || !form.name || !form.symbol || invalidSupply !== null}
           className="w-full py-3 rounded-xl bg-eth-blue hover:bg-eth-blue/80 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold transition-all flex items-center justify-center gap-2"
         >
           {isPending ? (
@@ -252,7 +270,7 @@ export default function TokenFactory() {
               </div>
               <div>
                 <div className="text-slate-500 text-xs">発行枚数</div>
-                <div className="text-white font-medium">{Number(token.supply).toLocaleString()}</div>
+                <div className="text-white font-medium">{BigInt(token.supply).toLocaleString()}</div>
               </div>
             </div>
 

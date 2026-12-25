@@ -1,39 +1,123 @@
-# ChainLab — learn blockchains by building them (Bitcoin from scratch, an Ethereum chain, three paper re-implementations)
+🌐 **English** | [日本語](README.md)
 
-> Japanese documentation is primary: [README.md](README.md). This page is an English summary.
+# ⛓ ChainLab — A Blockchain Learning Platform
 
-A learning platform for Ethereum (ERC-20 / Hardhat) and Bitcoin (UTXO / mining) with an interactive Next.js UI — plus the part that matters most here: **the mechanisms themselves are implemented and verified**.
+A web app for learning Ethereum (ERC-20 / Hardhat) and Bitcoin (UTXO / mining) **visually and interactively**.
 
-| What | Where | Verification |
+```
+[Block visualization]  [ERC-20 token issuance]  [UTXO model experience]  [Mining experience]
+      ↑                        ↑                        ↑                        ↑
+  Animated,             Create your own coin     Interactive UTXO         Feel PoW with
+  real-time updates     via MetaMask             operations               real SHA-256
+```
+
+---
+
+## Building Bitcoin for real, implementing papers, standing up a chain
+
+In addition to the learning app, this is the part where **the mechanisms themselves were implemented and verified**.
+
+| Content | Location | Verification |
 |---|---|---|
-| ① **Bitcoin from scratch** — secp256k1 + ECDSA (RFC 6979), Base58Check, UTXO, transactions, PoW, Merkle tree, difficulty retarget, halving, chain reorganization, a wallet (~530 lines) | [`minibtc/`](minibtc/), [guide](docs/06_BITCOIN_FROM_SCRATCH.md) | 35 pytest tests, including known vectors: 2G x-coordinate; private key 1 → address `1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH`. Double-spends, forged signatures, inflated rewards and tampering are rejected |
-| ② **An Ethereum chain and a build procedure** — geth `--dev` in Docker, and Hardhat | [procedure](docs/05_ETHEREUM_CHAIN_SETUP.md), [`docker/ethereum/`](docker/ethereum/) | geth: started in a container, `eth_chainId` 0x539, 1 ETH transfer mined (status 0x1), contract deployment verified. **Hardhat node/tests: not run on the verification machine** (a native module was blocked by an application-control policy; not worked around) |
-| ③ **Three paper re-implementations** | [`papers/`](papers/), [guide](docs/07_PAPERS.md) | see below |
+| ① Bitcoin from scratch (keys, signatures, UTXO, PoW, Merkle tree, difficulty adjustment, halving, reorg) | [`minibtc/`](minibtc/), [guide](docs/en/06_BITCOIN_FROM_SCRATCH.md) | pytest (known test vectors, attack scenarios) |
+| ② Building an Ethereum chain and a setup guide (Docker + geth, Hardhat) | [guide](docs/en/05_ETHEREUM_CHAIN_SETUP.md), [`docker/ethereum/`](docker/ethereum/) | geth started in a container; transfer and deployment verified on real hardware |
+| ③ Three paper implementations (whitepaper §11 attack probability, SPV, Selfish Mining) | [`papers/`](papers/), [guide](docs/en/07_PAPERS.md) | Matches the whitepaper's numerical table to the 6th decimal place / matches the analytic solution within ±0.01 |
 
-## Paper re-implementations
-
-| Code | Paper | Result |
-|---|---|---|
-| `papers/nakamoto_attack.py` | Nakamoto, *Bitcoin: A Peer-to-Peer Electronic Cash System*, §11 | Reproduces the whitepaper's probability table to 6 decimals (values checked against the PDF itself). Also computes the **exact** negative-binomial solution and a Monte-Carlo simulation |
-| `papers/spv.py` | Nakamoto §8 (SPV) | 80-byte headers × 6/hour × 24 × 365 ≈ **4.2 MB/year**, matching the whitepaper's figure; a client holding headers only verifies a payment via a Merkle branch (tested) |
-| `papers/selfish_mining.py` | Eyal & Sirer, *Majority is not Enough* (arXiv:1311.0243) | State machine simulation matches the analytic revenue within ±0.01; profit threshold α > (1−γ)/(3−2γ) |
-
-![Nakamoto attack](docs/img/nakamoto_attack.png)
-![Selfish mining](docs/img/selfish_mining.png)
-
-**Finding:** the whitepaper's §11 formula (Poisson approximation) **underestimates** the attacker's success probability. For q = 0.3, z = 5 it gives 0.1774 versus 0.1976 exact; for q = 0.1, z = 5: 0.00091 versus 0.00178. The simulation agrees with the exact solution. (The exact solution is the same idea as Rosenfeld, arXiv:1402.2009; equality of formulas was not checked.)
-
-## A real bug found by running it
-
-`TokenFactory.createToken` left the initial supply **in the Factory** (creator balance 0, Factory 500), so the creator could not move their tokens. Reproduced on a live geth chain, fixed by transferring the balance to the creator, re-verified (creator 500 / Factory 0). Also noted: recent geth `--dev` uses higher contract-creation gas, so deployments need `--dev.gaslimit` and an explicit gas limit (documented).
-
-## Honest limits
-
-- `minibtc` is **not compatible with the real Bitcoin network** (omitted features are listed in the guide).
-- Hardhat tests in `blockchain/test/` were written but **not executed** here.
-- Mermaid/figure rendering on GitHub was not checked by the author.
+![selfish mining](docs/img/selfish_mining.png)
 
 ```bash
-python scripts/demo_minibtc.py    # mine → pay → reject a double spend → halving
-pytest tests                       # 35 tests
+python scripts/demo_minibtc.py     # Mine → send → reject a double spend → halving
+pip install -r requirements-dev.txt
+pytest tests                       # 110 tests (without fastapi, the 7 backend tests are skipped; matplotlib is only for regenerating figures)
+```
+
+**A bug that was found (fixed)**: In `TokenFactory.createToken`, the initial supply of the issued token stayed in the Factory instead of going to the creator, and could not be moved. I reproduced it on geth and verified it after the fix ([details](docs/en/05_ETHEREUM_CHAIN_SETUP.md#bug-found-while-writing-the-guide-fixed)).
+
+**Limits**: The mini Bitcoin is not compatible with the real network. P2P, the script language, a block size limit, binding signatures to the block (witness commitment), fee-based transaction replacement (RBF), and persistence are left out ([what was left out](docs/en/06_BITCOIN_FROM_SCRATCH.md#what-was-left-out-differences-from-the-real-thing)). Reward maturity (100 blocks) and the timestamp rules (median of the last 11 blocks, at most 2 hours ahead) are implemented. The Hardhat tests (`blockchain/test/`) have not been run, because a native module was blocked in this development environment.
+
+**Security note**: The frontend's Next.js is the latest release of the 14 line (14.2.35, published 2025-12-11), but fixes for later vulnerabilities have not been released for 14, so critical / high findings remain in `npm audit`. Resolving them requires upgrading to 15 or later, which is recommended but not done yet. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
+
+## Documentation
+
+| Document | Audience | Contents |
+|---|---|---|
+| [⚡ Quick Start](docs/en/01_QUICKSTART.md) | **Everyone reads this first** | Steps to get it running in 5 minutes (from installation to launch) |
+| [🔰 A Complete Guide for Absolute Beginners](docs/en/02_BEGINNER_GUIDE.md) | Blockchain beginners | Explanation of concepts, how to use the features, glossary, FAQ |
+| [🏗 Architecture](docs/en/03_ARCHITECTURE.md) | Those who want to understand the structure | Overall system diagram, component descriptions, reasons for technology choices |
+| [🧠 Logic and Code Walkthrough](docs/en/04_HOW_IT_WORKS.md) | Those who want to read the code | Per-feature code explanations, data flow, Solidity explanation |
+| [⛓ Ethereum Chain Setup Guide](docs/en/05_ETHEREUM_CHAIN_SETUP.md) | Those who want to stand up a chain themselves | Steps for geth (Docker) and Hardhat, problems hit on real hardware |
+| [₿ Building Bitcoin from Scratch](docs/en/06_BITCOIN_FROM_SCRATCH.md) | Those who want to understand the mechanisms through implementation | Structure of `minibtc/`, what was verified, differences from the real thing |
+| [📄 Paper Implementations](docs/en/07_PAPERS.md) | Those who read papers | Reproduction results for whitepaper §11, SPV, and Selfish Mining |
+
+**→ Start with the [⚡ Quick Start](docs/en/01_QUICKSTART.md)**
+
+---
+
+## Feature Overview (at a glance)
+
+| Page | Feature | What you need |
+|---|---|---|
+| Home | Live blockchain visualization | Nothing (runs on mocks) |
+| Ethereum › Blocks | Real-time block monitoring | Hardhat running (optional) |
+| Ethereum › ERC-20 | Create and deploy your own coin | MetaMask + Hardhat |
+| Ethereum › Accounts | List of test account balances | Hardhat running (optional) |
+| Bitcoin › UTXO | Experience sending BTC among 3 wallets | Nothing |
+| Bitcoin › Mining | Experience SHA-256 PoW | Nothing |
+| Bitcoin › Block structure | Dissect the 80-byte header | Nothing |
+
+---
+
+## Quick Launch (prerequisites: Node.js 18+ and Python 3.10–3.14 installed)
+
+```bash
+# ① Install the backend dependencies (first time only)
+cd backend && pip install -r requirements.txt && cd ..
+
+# ② One-click launch
+python launcher.py
+```
+
+**MetaMask connection settings (first time only):**
+
+```
+Network name:    Hardhat Local
+RPC URL:         http://127.0.0.1:8545
+Chain ID:        31337
+Currency symbol: ETH
+
+Test private key (holds 10,000 ETH. This is the default test key that Hardhat publishes from the start. Never use it on an account that holds real assets):
+0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+```
+
+---
+
+## Directory Structure
+
+```
+BITCOIN-TRAINING/
+├── docs/                    ← Documentation set (see the table above)
+├── blockchain/              ← Hardhat + Solidity contracts
+│   ├── contracts/
+│   │   ├── LearningToken.sol   ERC-20 implementation
+│   │   └── TokenFactory.sol    Token-creating factory
+│   └── scripts/deploy.js
+├── backend/                 ← FastAPI (Hardhat proxy + WebSocket)
+├── frontend/                ← Next.js 14 (all of the UI)
+│   └── src/
+│       ├── components/      ← BlockVisualizer / TokenFactory / Mining / UTXO
+│       ├── app/             ← Pages (/ / /ethereum / /bitcoin)
+│       └── providers/       ← Web3Provider (wagmi + RainbowKit)
+├── launcher.py              ← Launches all services with one click
+└── README.md                ← This file (Japanese; the English version is README.en.md)
+```
+
+---
+
+## Tech Stack
+
+```
+Frontend:  Next.js 14 + wagmi v2 + RainbowKit + Framer Motion
+Backend:   FastAPI + web3.py + WebSocket
+Chain:     Hardhat (local) / Sepolia (testnet)
+Contracts: Solidity 0.8.24 + OpenZeppelin v5
 ```

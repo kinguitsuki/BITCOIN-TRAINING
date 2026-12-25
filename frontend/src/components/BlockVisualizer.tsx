@@ -19,6 +19,7 @@ interface Block {
   txCount:   number;  // 含まれるトランザクション数
   gasUsed:   number;  // 実際に消費されたガス量
   gasLimit?: number;  // ブロックが受け入れられる最大ガス量
+  isMock?:   boolean; // デモ用に作った偽ブロックか
 }
 
 // ── ユーティリティ関数 ────────────────────────────────────────────────────────
@@ -32,17 +33,28 @@ function randHex(len = 64) {
 }
 
 // モックブロックを 1 件生成する（Hardhat 未起動時のデモ用）
-function mockBlock(number: number): Block {
+// parentHash には必ず前ブロックの hash を渡す（チェーンのつながりを画面で確かめられるように）
+function mockBlock(number: number, parentHash: string): Block {
   return {
     number,
     hash:      randHex(),
-    parentHash: randHex(),
+    parentHash,
     // 0〜15 秒前のランダムな時刻（「○秒前」表示を自然に見せるため）
     timestamp: Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 15),
     txCount:   Math.floor(Math.random() * 6),
     gasUsed:   Math.floor(Math.random() * 800_000),
     gasLimit:  30_000_000,
+    isMock:    true,
   };
+}
+
+// つながったモックチェーンを count 件作る（最新が先頭）
+function mockChain(count: number): Block[] {
+  const chain: Block[] = [];
+  for (let n = 1; n <= count; n++) {
+    chain.unshift(mockBlock(n, chain[0]?.hash ?? randHex()));
+  }
+  return chain;
 }
 
 // ハッシュを短縮表示する（"0x1a2b…cd3e" 形式）
@@ -71,10 +83,9 @@ function timeSince(ts: number) {
 // ════════════════════════════════════════════════════════════
 export default function BlockVisualizer() {
   // 表示中のブロックリスト（最新が先頭、最大 10 件）
-  const [blocks, setBlocks] = useState<Block[]>(() =>
-    // 初期値: 起動直後に 6 件のモックブロックを表示しておく
-    Array.from({ length: 6 }, (_, i) => mockBlock(i + 1)).reverse()
-  );
+  // 初期値は空にする。ここで乱数や現在時刻を使うと、サーバーで作った HTML と
+  // ブラウザの初回描画が食い違う（hydration エラー）ため、下の useEffect の中で作る
+  const [blocks, setBlocks] = useState<Block[]>([]);
 
   // クリックで選択されたブロック（詳細パネルに表示する）
   const [selected, setSelected] = useState<Block | null>(null);
@@ -89,12 +100,16 @@ export default function BlockVisualizer() {
   // useCallback: addBlock を依存配列に含める際に同一参照を保証する
   const addBlock = useCallback((blk: Block) => {
     // 新ブロックをリスト先頭に追加し、古い方から切り捨てて最大 10 件を維持
-    setBlocks(prev => [blk, ...prev.slice(0, 9)]);
+    // 本物のブロックが届いたら、つながらないモックは取り除く
+    setBlocks(prev => [blk, ...prev.filter(b => !b.isMock).slice(0, 9)]);
   }, []);
 
   // ── WebSocket 接続 & モックタイマー管理 ──────────────────────────────────
   // useEffect: コンポーネントのマウント時に 1 回だけ実行される副作用
   useEffect(() => {
+
+    // ⓪ 起動直後に 6 件のモックブロックを表示しておく（ブラウザ側だけで実行される）
+    setBlocks(prev => prev.length ? prev : mockChain(6));
 
     // ① FastAPI バックエンドの WebSocket に接続を試みる
     try {
@@ -122,7 +137,7 @@ export default function BlockVisualizer() {
       if (!isWsOpen) {
         setBlocks(prev => {
           const nextNum = (prev[0]?.number ?? 0) + 1;
-          return [mockBlock(nextNum), ...prev.slice(0, 9)];
+          return [mockBlock(nextNum, prev[0]?.hash ?? randHex()), ...prev.slice(0, 9)];
         });
       }
     }, 5000);

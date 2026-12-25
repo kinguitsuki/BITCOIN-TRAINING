@@ -13,7 +13,7 @@ def show(chain, names):
     print("   残高: " + " / ".join(f"{n}={chain.balance(w.address) / COIN:g}" for n, w in names.items()))
 
 
-chain = Chain(Params(halving_interval=5, retarget_interval=4))
+chain = Chain(Params(halving_interval=5, retarget_interval=4, coinbase_maturity=1))
 alice, bob, carol = Wallet.new(), Wallet.new(), Wallet.new()
 names = {"alice": alice, "bob": bob, "carol": carol}
 print(f"アドレス alice={alice.address}")

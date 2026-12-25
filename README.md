@@ -1,6 +1,6 @@
 # ⛓ ChainLab — ブロックチェーン学習プラットフォーム
 
-> English summary: [README.en.md](README.en.md)
+🌐 [English](README.en.md) | **日本語**
 
 Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚的・インタラクティブ**に学べる Web アプリ。
 
@@ -19,7 +19,7 @@ Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚
 
 | 内容 | 場所 | 確認 |
 |---|---|---|
-| ① Bitcoin をゼロから実装(鍵・署名・UTXO・PoW・マークル木・難易度調整・半減期・リオーグ) | [`minibtc/`](minibtc/)、[解説](docs/06_BITCOIN_FROM_SCRATCH.md) | pytest 35 件(既知のテストベクトル、攻撃シナリオ) |
+| ① Bitcoin をゼロから実装(鍵・署名・UTXO・PoW・マークル木・難易度調整・半減期・リオーグ) | [`minibtc/`](minibtc/)、[解説](docs/06_BITCOIN_FROM_SCRATCH.md) | pytest(既知のテストベクトル、攻撃シナリオ) |
 | ② Ethereum チェーンの構築と手順書(Docker + geth、Hardhat) | [手順書](docs/05_ETHEREUM_CHAIN_SETUP.md)、[`docker/ethereum/`](docker/ethereum/) | geth はコンテナで起動し、送金とデプロイを実機確認 |
 | ③ 論文実装 3 件(白書 §11 の攻撃確率、SPV、Selfish Mining) | [`papers/`](papers/)、[解説](docs/07_PAPERS.md) | 白書の数値表と小数第 6 位まで一致 / 解析解と ±0.01 |
 
@@ -27,12 +27,15 @@ Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚
 
 ```bash
 python scripts/demo_minibtc.py     # 採掘 → 送金 → 二重支払いの拒否 → 半減期
-pytest tests                       # 35 件(要 pytest、matplotlib は図の再生成のみ)
+pip install -r requirements-dev.txt
+pytest tests                       # 110 件(fastapi が無いと backend の 7 件はスキップ。matplotlib は図の再生成のみ)
 ```
 
 **見つかった不具合(修正済み)**: `TokenFactory.createToken` で、発行したトークンの初期発行分が作成者ではなく Factory に残り、動かせなくなっていました。geth 上で再現し、修正後に確認しています([詳細](docs/05_ETHEREUM_CHAIN_SETUP.md#手順書づくりで見つかった不具合修正済み))。
 
-**限界**: ミニ Bitcoin は本物のネットワークと互換性がありません([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。Hardhat のテスト(`blockchain/test/`)は、この開発環境でネイティブモジュールがブロックされたため未実行です。
+**限界**: ミニ Bitcoin は本物のネットワークと互換性がありません。P2P、スクリプト言語、ブロックサイズの上限、署名のブロックへの結び付け(witness commitment)、手数料による取引の置き換え(RBF)、永続化は省略しています([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。報酬の成熟(100 ブロック)と時刻の規則(直近 11 ブロックの中央値、2 時間先まで)は実装しています。Hardhat のテスト(`blockchain/test/`)は、この開発環境でネイティブモジュールがブロックされたため未実行です。
+
+**セキュリティ上の注意**: フロントエンドの Next.js は 14 系の最新版(14.2.35、2025-12-11 公開)ですが、それ以降の脆弱性の修正は 14 系に出ておらず、`npm audit` で critical / high が残ります(解消には 15 系以上への更新が必要)。自分の PC(`127.0.0.1`)での学習用に限り、外部に公開しないでください。
 
 ## ドキュメント
 
@@ -64,7 +67,7 @@ pytest tests                       # 35 件(要 pytest、matplotlib は図の再
 
 ---
 
-## クイック起動（前提: Node.js 18+ と Python 3.10+ がインストール済み）
+## クイック起動（前提: Node.js 18+ と Python 3.10〜3.14 がインストール済み）
 
 ```bash
 # ① バックエンドの依存関係をインストール（初回のみ）

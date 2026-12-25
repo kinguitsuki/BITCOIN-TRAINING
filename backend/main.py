@@ -11,12 +11,10 @@ Blockchain Training API  ─  FastAPI バックエンド
   python main.py   または   uvicorn main:app --reload
 """
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
-from typing import Optional
+from contextlib import asynccontextmanager, suppress
 import asyncio
-import json
 
 
 # ══════════════════════════════════════════════════════════════
@@ -57,6 +55,11 @@ w3            = None                 # web3.py の接続オブジェクト（Har
 last_block_num = 0                   # 最後に確認したブロック番号（ポーリング用）
 
 
+async def node_connected() -> bool:
+    """Hardhat に繋がるか。未起動だと応答待ちで止まるため、別スレッドで確かめて他の処理を妨げない。"""
+    return w3 is not None and await asyncio.to_thread(w3.is_connected)
+
+
 # ══════════════════════════════════════════════════════════════
 # アプリ起動・停止時の処理（lifespan）
 # FastAPI の「起動したらやること」「停止したらやること」を定義する。
@@ -64,24 +67,32 @@ last_block_num = 0                   # 最後に確認したブロック番号�
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global w3
+    poller = None
     try:
         from web3 import Web3
         # Hardhat ノードの JSON-RPC エンドポイントに接続
         # JSON-RPC = Ethereum ノードと通信するためのプロトコル
         w3 = Web3(Web3.HTTPProvider("http://127.0.0.1:8545"))
 
-        if w3.is_connected():
+        if await node_connected():
             print(f"[OK] Hardhat node connected — chain {w3.eth.chain_id}")
-            # バックグラウンドでブロックポーリングを開始（非同期タスク）
-            asyncio.create_task(poll_blocks())
         else:
-            print("[WARN] Hardhat node not running — mock mode active")
-    except ImportError:
-        print("[WARN] web3 not installed — run: pip install web3")
+            print("[WARN] Hardhat node not running — mock mode active (waiting for it to start)")
+
+        # バックグラウンドでブロックポーリングを開始（非同期タスク）。
+        # Hardhat が後から起動しても検知できるよう、接続の有無に関係なく始める。
+        # 変数に持っておかないと、タスクが途中で破棄されることがある。
+        poller = asyncio.create_task(poll_blocks())
+    except ImportError as e:  # 未インストールのほか、OS の制限で読み込めない場合もここに来る
+        print(f"[WARN] web3 を読み込めません（モックモードで動きます）: {e}")
 
     yield  # ← アプリが動いている間はここで「待機」する
 
-    # yield の後は「停止時の処理」（今回は特にない）
+    # yield の後は「停止時の処理」: ポーリングを止める
+    if poller:
+        poller.cancel()
+        with suppress(asyncio.CancelledError):
+            await poller
 
 
 # FastAPI アプリ本体を作成
@@ -118,8 +129,11 @@ async def poll_blocks():
     global last_block_num, w3
     while True:  # アプリが動いている間ずっと繰り返す
         try:
-            if w3 and w3.is_connected():
+            if await node_connected():
                 current = w3.eth.block_number  # 現在の最新ブロック番号を取得
+
+                if current < last_block_num:   # Hardhat が再起動してチェーンが最初に戻った
+                    last_block_num = 0
 
                 if current > last_block_num:   # 新しいブロックが存在する場合
                     # 見逃したブロックがあれば 1 件ずつ順番に処理する
@@ -127,13 +141,14 @@ async def poll_blocks():
                         blk = w3.eth.get_block(num)  # ブロックの全データを取得
 
                         # ── フロントエンドに送るデータを整形 ──────────────────
-                        # bytes 型のハッシュは .hex() で "0x..." の文字列に変換する
+                        # bytes 型のハッシュは w3.to_hex() で "0x..." の文字列に変換する
+                        # （.hex() は web3.py v7 から先頭の "0x" が付かなくなった）
                         await manager.broadcast({
                             "type": "new_block",   # フロントが種別を識別するためのキー
                             "data": {
                                 "number":     blk.number,
-                                "hash":       blk.hash.hex(),        # このブロックのハッシュ
-                                "parentHash": blk.parentHash.hex(),  # 前ブロックのハッシュ ← チェーンの鎖
+                                "hash":       w3.to_hex(blk.hash),        # このブロックのハッシュ
+                                "parentHash": w3.to_hex(blk.parentHash),  # 前ブロックのハッシュ ← チェーンの鎖
                                 "timestamp":  blk.timestamp,         # Unix 秒
                                 "txCount":    len(blk.transactions), # 含まれる TX 数
                                 "gasUsed":    blk.gasUsed,           # 実際に使ったガス
@@ -159,7 +174,7 @@ async def poll_blocks():
 @app.get("/api/status")
 async def get_status():
     """Hardhat ノードへの接続状態を返す。フロントの接続インジケーター用。"""
-    connected = w3 is not None and w3.is_connected()
+    connected = await node_connected()
     return {
         "connected":   connected,
         "chainId":     w3.eth.chain_id    if connected else None,
@@ -168,9 +183,9 @@ async def get_status():
 
 
 @app.get("/api/blocks")
-async def get_blocks(limit: int = 10):
-    """最新ブロック一覧を返す。?limit=N で件数を指定（デフォルト 10）。"""
-    if not w3 or not w3.is_connected():
+async def get_blocks(limit: int = Query(10, ge=1, le=100)):
+    """最新ブロック一覧を返す。?limit=N で件数を指定（1〜100、デフォルト 10）。範囲外は 422 を返す。"""
+    if not await node_connected():
         return {"blocks": [], "connected": False}  # Hardhat 未起動ならから返す
 
     latest = w3.eth.block_number
@@ -181,8 +196,8 @@ async def get_blocks(limit: int = 10):
         blk = w3.eth.get_block(i)
         blocks.append({
             "number":     blk.number,
-            "hash":       blk.hash.hex(),
-            "parentHash": blk.parentHash.hex(),
+            "hash":       w3.to_hex(blk.hash),
+            "parentHash": w3.to_hex(blk.parentHash),
             "timestamp":  blk.timestamp,
             "txCount":    len(blk.transactions),
             "gasUsed":    blk.gasUsed,
@@ -196,7 +211,7 @@ async def get_blocks(limit: int = 10):
 @app.get("/api/accounts")
 async def get_accounts():
     """Hardhat のテストアカウント上位 5 件を残高付きで返す。アカウント一覧 UI 用。"""
-    if not w3 or not w3.is_connected():
+    if not await node_connected():
         return {"accounts": []}  # 未接続なら空リスト（フロントがモック表示に切り替える）
 
     accounts = []
@@ -231,4 +246,4 @@ async def ws_endpoint(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
     # reload=True にすると main.py を保存するたびにサーバーが自動再起動する（開発便利）
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

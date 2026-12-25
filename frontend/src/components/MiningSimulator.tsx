@@ -7,7 +7,7 @@ import { Cpu, Play, Square, RefreshCw } from 'lucide-react';
 // ── 型定義 ────────────────────────────────────────────────────────────────────
 // マイニングの現在状態をひとまとめにする型
 interface MineState {
-  status:   'idle' | 'mining' | 'found'; // 待機中 / 計算中 / 発見済み
+  status:   'idle' | 'mining' | 'found' | 'gaveup'; // 待機中 / 計算中 / 発見済み / 上限で打ち切り
   nonce:    number;   // 現在試している Nonce（毎回 +1 される）
   attempts: number;   // 累計試行回数（UI 表示用）
   hash:     string;   // 直近の SHA-256 結果（64 文字の 16 進数）
@@ -31,6 +31,10 @@ async function sha256(data: string): Promise<string> {
     .map(b => b.toString(16).padStart(2, '0')) // 1バイト = 2文字（"0a" 形式）
     .join('');
 }
+
+// 打ち切りまでの試行回数 = 平均試行回数（16^難易度）の何倍まで続けるか
+// 平均の 8 倍まで試して見つからない確率は e^-8 ≈ 0.03%（難易度によらない）
+const MAX_ATTEMPTS_FACTOR = 8;
 
 // ブロックヘッダーの初期値生成用: ランダムな 16 進数文字列
 function randomHex(len = 64) {
@@ -91,8 +95,12 @@ export default function MiningSimulator() {
   // 難易度に対応するターゲット文字列（例: difficulty=3 → "000"）
   const target = '0'.repeat(difficulty);
 
+  // 難易度に対応する平均試行回数（16進数なので 16^difficulty）と、打ち切りの上限
+  const difficultyExpected = Math.pow(16, difficulty);
+  const maxAttempts = difficultyExpected * MAX_ATTEMPTS_FACTOR;
+
   // ── マイニングループ ────────────────────────────────────────────────────────
-  // useCallback: blockData と target が変わらない限り同じ関数参照を維持する
+  // useCallback: blockData と難易度が変わらない限り同じ関数参照を維持する
   const mine = useCallback(async () => {
     // ① フラグと開始時刻をセット
     miningRef.current  = true;
@@ -105,13 +113,16 @@ export default function MiningSimulator() {
     // ブロックヘッダーの固定部分を先に文字列結合しておく（ループ内の処理を軽くする）
     const header = `${blockData.prevHash}${blockData.merkleRoot}${blockData.timestamp}`;
 
+    // 画面更新の間隔。難易度が高いと試行が多いので、待ち時間（1 回 数ミリ秒）が積み重ならないよう広げる
+    const batch = difficulty >= 4 ? 500 : 10;
+
     // ② Nonce を 0 から 1 ずつ増やしながら SHA-256 を計算し続けるループ
     while (miningRef.current) {
       const hash    = await sha256(`${header}:${nonce}`); // 本物の SHA-256 計算
       const elapsed = (Date.now() - startTimeRef.current) / 1000;
 
-      // ③ 10 試行ごとに UI を更新（毎回だと描画負荷が高すぎるため間引く）
-      if (nonce % 10 === 0) {
+      // ③ 一定回数ごとに UI を更新（毎回だと描画負荷が高すぎるため間引く）
+      if (nonce % batch === 0) {
         setState({ status: 'mining', nonce, attempts: nonce, hash, elapsed });
         setRecentHashes(prev => [hash, ...prev.slice(0, 4)]); // 最新 5 件だけ保持
         // await setTimeout(0): 一瞬だけ JS スレッドを解放して UI スレッドに仕事をさせる
@@ -129,16 +140,17 @@ export default function MiningSimulator() {
 
       nonce++;
 
-      // ⑤ 安全策: difficulty が低くても無限ループにならないよう上限を設ける
-      if (nonce > 100_000) {
+      // ⑤ 安全策: 無限ループにならないよう上限を設ける。黙って止めず、打ち切ったことを画面に出す
+      if (nonce >= maxAttempts) {
         miningRef.current = false;
-        break;
+        setState({ status: 'gaveup', nonce, attempts: nonce, hash, elapsed });
+        return;
       }
     }
 
     // 停止ボタンで抜けた場合、状態を idle に戻す
     setState(s => s.status === 'mining' ? { ...s, status: 'idle' } : s);
-  }, [blockData, target]);
+  }, [blockData, target, maxAttempts, difficulty]);
 
   // 停止ボタン: miningRef を false にすると次のループで while が終わる
   const stop = () => {
@@ -152,9 +164,6 @@ export default function MiningSimulator() {
     setState({ status: 'idle', nonce: 0, attempts: 0, hash: '0'.repeat(64), elapsed: 0 });
     setRecentHashes([]);
   };
-
-  // 難易度に対応する平均試行回数（16進数なので 16^difficulty）
-  const difficultyExpected = Math.pow(16, difficulty);
 
   // ── JSX ──────────────────────────────────────────────────────────────────
   return (
@@ -195,7 +204,7 @@ export default function MiningSimulator() {
 
       {/* ─── 難易度スライダー ────────────────────────────────────────────
           難易度 N → 先頭 N 個のゼロが必要 → 平均 16^N 回の試行
-          本番ビットコインは約 73 桁（2024 年現在）                      */}
+          本番ビットコインは約 20 桁（2024 年ごろ。ハッシュ全体は 64 桁） */}
       <div className="rounded-xl border border-chain-border bg-chain-card p-4">
         <div className="flex items-center justify-between mb-3">
           <span className="text-sm font-medium text-white">難易度（先頭0の個数）</span>
@@ -213,7 +222,7 @@ export default function MiningSimulator() {
         />
         <div className="flex justify-between text-xs text-slate-500 mt-1">
           <span>1（簡単 / 約16回）</span>
-          <span>5（本番並み / 約100万回）</span>
+          <span>5（時間がかかる / 約100万回）</span>
         </div>
       </div>
 
@@ -299,12 +308,20 @@ export default function MiningSimulator() {
         )}
       </AnimatePresence>
 
+      {/* ─── 上限まで試して見つからなかったとき ─────────────────────────── */}
+      {state.status === 'gaveup' && (
+        <div role="status" className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 p-4 text-center text-sm text-yellow-200">
+          {state.attempts.toLocaleString()} 回（平均の {MAX_ATTEMPTS_FACTOR} 倍）試しても見つからなかったため、打ち切りました。
+          難易度を下げて試してください。
+        </div>
+      )}
+
       {/* ─── 学習解説パネル ──────────────────────────────────────────────── */}
       <div className="rounded-xl border border-chain-border bg-chain-card p-4 text-sm text-slate-400 space-y-1">
         <p className="text-white font-medium mb-2">💡 Proof of Work とは？</p>
         <p>ビットコインのマイナーは、ハッシュ値が <span className="text-btc-orange">ターゲット以下</span> になる Nonce を探す計算を繰り返します。</p>
-        <p>難易度が高いほど先頭のゼロが増え、平均試行回数は <span className="text-accent-cyan">16^難易度</span> 倍になります。</p>
-        <p>本番のビットコインは難易度約 <span className="text-btc-orange">73桁</span> もあり、世界中のマシンが協力して10分に1ブロック発見します。</p>
+        <p>難易度が高いほど先頭のゼロが増え、平均試行回数は <span className="text-accent-cyan">16^難易度</span> 回になります。</p>
+        <p>本番のビットコインは、64桁のハッシュのうち先頭の約 <span className="text-btc-orange">20桁</span> がゼロになる必要があり、世界中のマシンが協力して10分に1ブロック発見します。</p>
       </div>
     </div>
   );

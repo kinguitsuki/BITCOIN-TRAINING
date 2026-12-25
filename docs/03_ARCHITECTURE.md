@@ -1,3 +1,5 @@
+🌐 [English](en/03_ARCHITECTURE.md) | **日本語**
+
 # 🏗 システムアーキテクチャ
 
 > **このドキュメントの目的**  
@@ -111,7 +113,7 @@ src/app/
 
 ```
 GET  /api/status       → Hardhatノードへの接続状態確認
-GET  /api/blocks       → 最新ブロック一覧（?limit=10）
+GET  /api/blocks       → 最新ブロック一覧（?limit=10、1〜100）
 GET  /api/accounts     → Hardhatテストアカウント一覧（残高付き）
 
 WS   /ws               → WebSocket接続口（新ブロック通知を配信）
@@ -178,9 +180,9 @@ launcher.py 実行
     ├─ 1. blockchain/ の node_modules 確認 → npm install（必要時）
     │
     ├─ 2. hardhat node を subprocess でバックグラウンド起動
-    │      → ポート8545で待機
+    │      → ポート8545の RPC が応答するまで待つ
     │
-    ├─ 3. .deployed ファイルがなければ deploy:local 実行
+    ├─ 3. チェーン上に TokenFactory がなければ（eth_getCode が空なら）deploy.js を実行
     │      → ABI・アドレスを frontend/src/contracts/deployments.json に保存
     │
     ├─ 4. FastAPI を subprocess でバックグラウンド起動
@@ -195,6 +197,8 @@ launcher.py 実行
     │
     └─ 8. Ctrl+C まで監視ループ（プロセス死活監視）
 ```
+
+各サービスの出力は `.launcher-logs/` に保存される。どのサービスも `127.0.0.1`（自分の PC）だけで待ち受け、LAN には公開しない。
 
 ---
 

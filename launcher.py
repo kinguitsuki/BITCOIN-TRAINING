@@ -3,7 +3,7 @@ ChainLab ワンクリックランチャー
 ==============================
 実行すると：
   1. Hardhat ノードをバックグラウンド起動（ポート 8545）
-  2. コントラクトをデプロイ（.deployed ファイルがない初回のみ）
+  2. コントラクトをデプロイ（チェーン上にまだ無いときだけ。eth_getCode で確認）
   3. FastAPI バックエンドを起動（ポート 8000）
   4. Next.js フロントエンドを起動（ポート 3000）
   5. ブラウザで http://localhost:3000 を自動オープン
@@ -17,13 +17,15 @@ ChainLab ワンクリックランチャー
     - pip install -r backend/requirements.txt
 """
 
+import json
+import shutil      # npx / npm の実体（Windows では npx.cmd）を探す
 import subprocess  # 外部プロセス（npx hardhat / uvicorn / npm）を起動するための標準ライブラリ
 import sys         # sys.exit でエラー終了、sys.executable で現在の Python パスを取得
 import time        # time.sleep でプロセスの起動を待つ
 import webbrowser  # ブラウザをプログラムから開く
 import os
 import signal      # Ctrl+C（SIGINT）をフックしてクリーンアップする
-import urllib.request  # ポートが開いたか確認する HTTP リクエスト
+import urllib.request  # Hardhat への JSON-RPC（HTTP）
 from pathlib import Path  # OS に依存しないファイルパス操作
 
 # ── プロジェクトディレクトリの定義 ────────────────────────────────────────────
@@ -39,8 +41,60 @@ HARDHAT_PORT  = 8545  # Ethereum JSON-RPC エンドポイント（MetaMask は�
 BACKEND_PORT  = 8000  # FastAPI（WebSocket + REST API）
 FRONTEND_PORT = 3000  # Next.js 開発サーバー
 
-# 起動したプロセスを追跡するリスト（終了時に全て停止するために使う）
-procs: list[subprocess.Popen] = []
+# TokenFactory のアドレス。新しいチェーンで最初にデプロイすると必ずこの値になる
+# （frontend/src/config/contracts.ts の FACTORY_ADDRESS と同じ値）
+FACTORY_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+
+# 各サービスの出力先。問題が起きたらここのログを見る
+LOG_DIR = BASE / ".launcher-logs"
+
+# 起動したプロセス（名前つき）を追跡するリスト（終了時に全て停止するために使う）
+procs: list[tuple[str, subprocess.Popen]] = []
+
+
+# ── コマンドの実体を探す ──────────────────────────────────────────────────────
+def resolve(cmd: list[str]) -> list[str]:
+    """
+    cmd[0] を実行ファイルのフルパスに置き換える。
+    Windows の npx / npm は npx.cmd / npm.cmd で、名前だけ渡すと FileNotFoundError になる。
+    """
+    names = [f"{cmd[0]}.cmd", cmd[0]] if sys.platform == "win32" else [cmd[0]]
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            return [path, *cmd[1:]]
+    sys.exit(f"[ERROR] {cmd[0]} が見つかりません。インストールと PATH を確認してください。")
+
+
+# ── Hardhat への問い合わせ ────────────────────────────────────────────────────
+def rpc(method: str, params: list) -> object:
+    """Hardhat ノードに JSON-RPC を 1 回送り、result を返す（失敗したら例外）"""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{HARDHAT_PORT}", data=body, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=2) as res:
+        return json.load(res)["result"]
+
+
+def wait_for_node(p: subprocess.Popen, timeout: int = 60) -> bool:
+    """Hardhat が RPC に応答するまで待つ。先にプロセスが終了したら、すぐに諦める。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline and p.poll() is None:
+        try:
+            rpc("eth_chainId", [])
+            return True
+        except Exception:
+            time.sleep(1)
+    return False
+
+
+def is_deployed() -> bool:
+    """
+    TokenFactory がチェーン上にあるかを、コードの有無で判定する。
+    Hardhat のチェーンはメモリ上にあり、再起動で消えるため、ファイルの目印では判定できない。
+    """
+    return rpc("eth_getCode", [FACTORY_ADDRESS, "latest"]) not in ("0x", "", None)
 
 
 # ── バナー表示 ────────────────────────────────────────────────────────────────
@@ -52,39 +106,23 @@ def banner(text: str):
     print("─" * width)
 
 
-# ── ポート開放待機 ────────────────────────────────────────────────────────────
-def wait_for_port(port: int, timeout: int = 30, label: str = "") -> bool:
-    """
-    指定ポートが HTTP リクエストを受け付けるまで最大 timeout 秒待つ。
-    サーバーが起動するまで次のステップに進まないようにするためのポーリング関数。
-    """
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            # 1 秒のタイムアウト付きで HTTP GET を送り、応答があれば起動済みと判断
-            urllib.request.urlopen(f"http://127.0.0.1:{port}", timeout=1)
-            return True
-        except Exception:
-            # 接続拒否・タイムアウトは「まだ起動していない」を意味する → 再試行
-            time.sleep(1)
-    print(f"[WARN] {label or port} がタイムアウトしました")
-    return False
-
-
 # ── バックグラウンドプロセス起動 ──────────────────────────────────────────────
 def run_bg(cmd: list[str], cwd: Path, label: str) -> subprocess.Popen:
     """
     コマンドをバックグラウンドで起動し、プロセスオブジェクトを返す。
-    stdout と stderr を PIPE でキャプチャし、親プロセスのコンソールに流さない。
-    encoding="utf-8" / errors="replace" で文字化けを防ぐ。
+    出力は .launcher-logs/<名前>.log に書く。PIPE で受けて読まずに放置すると、
+    バッファが一杯になった時点で相手のプロセスが止まってしまうため。
     """
     print(f"[START] {label}")
-    p = subprocess.Popen(
-        cmd, cwd=cwd,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,  # stderr を stdout に統合
-        text=True, encoding="utf-8", errors="replace"      # バイト列ではなく文字列として扱う
-    )
-    procs.append(p)  # 後で cleanup() で止めるためにリストへ追加
+    LOG_DIR.mkdir(exist_ok=True)
+    with open(LOG_DIR / f"{label}.log", "wb") as log:      # 子プロセスが引き継ぐので、親側は閉じてよい
+        p = subprocess.Popen(
+            resolve(cmd), cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=log, stderr=subprocess.STDOUT,          # stderr を stdout に統合
+            start_new_session=sys.platform != "win32"      # 終了時に子孫ごと止められるようにする
+        )
+    procs.append((label, p))  # 後で cleanup() で止めるためにリストへ追加
     return p
 
 
@@ -97,7 +135,7 @@ def npm_install(directory: Path, label: str):
     if not (directory / "node_modules").exists():
         banner(f"npm install — {label}")
         result = subprocess.run(
-            ["npm", "install"], cwd=directory,
+            resolve(["npm", "install"]), cwd=directory,
             capture_output=False, text=True  # npm の進捗を標準出力にそのまま流す
         )
         if result.returncode != 0:
@@ -114,12 +152,22 @@ def cleanup(sig=None, frame=None):
     （Next.js → FastAPI → Hardhat の順で停止）。
     """
     print("\n[STOP] 全プロセスを停止します…")
-    for p in reversed(procs):
-        try:
-            p.terminate()  # SIGTERM を送って正常終了を促す
-        except Exception:
-            pass  # すでに終了しているプロセスは無視
+    for _, p in reversed(procs):
+        stop_tree(p)
     sys.exit(0)
+
+
+def stop_tree(p: subprocess.Popen):
+    """npx / npm は中で node を起動するので、親だけでなく子孫のプロセスも止める"""
+    if p.poll() is not None:
+        return  # すでに終了している
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            os.killpg(p.pid, signal.SIGTERM)
+    except OSError:
+        pass
 
 
 # ── メイン処理 ────────────────────────────────────────────────────────────────
@@ -144,28 +192,28 @@ def main():
     #    `npx hardhat node` = Chain ID 31337 の Ethereum ノードを 8545 番で起動
     #    20 個のテストアカウント（各 10,000 ETH）が自動生成される
     banner("Hardhat ローカルノード起動")
-    run_bg(["npx", "hardhat", "node"], cwd=BLOCKCHAIN_DIR, label="Hardhat")
+    node = run_bg(
+        ["npx", "hardhat", "node", "--hostname", "127.0.0.1"], cwd=BLOCKCHAIN_DIR, label="Hardhat"
+    )
     print("Hardhat が起動するまで待機中…")
-    time.sleep(5)  # Hardhat は起動に数秒かかるため固定で待つ（ポーリングより安定）
+    node_ready = wait_for_node(node)
 
-    # ④ コントラクトデプロイ（初回のみ）
-    #    .deployed ファイルが存在する = 既にデプロイ済みとみなしてスキップ
-    #    再デプロイしたい場合は `.deployed` ファイルを削除して再実行する
-    deploy_flag = BASE / ".deployed"
-    if not deploy_flag.exists():
+    # ④ コントラクトデプロイ（チェーン上にまだ無いときだけ）
+    if not node_ready:
+        print(f"[WARN] Hardhat が起動しませんでした。ログ: {LOG_DIR / 'Hardhat.log'}")
+        print("       画面はモックモードで動きます（ERC-20 の発行は使えません）")
+    elif is_deployed():
+        print("[SKIP] コントラクトは既にデプロイ済み")
+    else:
         banner("コントラクトをデプロイ")
         result = subprocess.run(
-            ["npx", "hardhat", "run", "scripts/deploy.js", "--network", "localhost"],
-            cwd=BLOCKCHAIN_DIR, capture_output=False, text=True
+            resolve(["npx", "hardhat", "run", "scripts/deploy.js", "--network", "localhost"]),
+            cwd=BLOCKCHAIN_DIR
         )
         if result.returncode == 0:
-            deploy_flag.touch()  # 成功したら .deployed ファイルを作成してフラグを立てる
             print("[OK] デプロイ完了")
         else:
             print("[WARN] デプロイに失敗しました。Hardhat ノードを確認してください。")
-    else:
-        print("[SKIP] コントラクトは既にデプロイ済み（.deployed ファイルが存在）")
-        print("       再デプロイするには .deployed ファイルを削除してください")
 
     # ⑤ FastAPI バックエンド起動
     #    sys.executable = 現在実行中の Python インタープリタのフルパス
@@ -173,7 +221,7 @@ def main():
     banner("FastAPI バックエンド起動")
     run_bg(
         [sys.executable, "-m", "uvicorn", "main:app",
-         "--host", "0.0.0.0", "--port", str(BACKEND_PORT)],
+         "--host", "127.0.0.1", "--port", str(BACKEND_PORT)],
         cwd=BACKEND_DIR,
         label="FastAPI"
     )
@@ -188,7 +236,7 @@ def main():
     print("Next.js が起動するまで待機中（初回は30秒ほどかかる場合があります）…")
 
     # ⑧ ブラウザを開く（8 秒待ってから）
-    #    wait_for_port を使わないのは、Next.js がポートを開いてもビルドが終わっていない場合があるため
+    #    Next.js がポートを開いてもビルドが終わっていない場合があるので、固定で待つ
     time.sleep(8)
     url = f"http://localhost:{FRONTEND_PORT}"
     print(f"\n✅  ブラウザで {url} を開きます")
@@ -198,12 +246,14 @@ def main():
     #    何かプロセスが意図せず終了した場合に警告を表示する。
     #    Ctrl+C が押されると cleanup() に移行して全プロセスを停止する。
     print("\n全サービスが起動しました。Ctrl+C で停止できます。\n")
+    warned = set()
     while True:
         time.sleep(5)
         # poll() = プロセスが終了していれば終了コードを返す（None = まだ動いている）
-        dead = [p for p in procs if p.poll() is not None]
-        if dead:
-            print(f"[WARN] {len(dead)} プロセスが終了しました")
+        for label, p in procs:
+            if p.poll() is not None and label not in warned:
+                warned.add(label)  # 同じ警告を 5 秒ごとに繰り返さない
+                print(f"[WARN] {label} が終了しました。ログ: {LOG_DIR / (label + '.log')}")
 
 
 if __name__ == "__main__":

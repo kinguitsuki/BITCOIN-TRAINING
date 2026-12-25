@@ -11,9 +11,17 @@ from .tx import Tx
 
 
 def bits_to_target(bits: int) -> int:
-    """compact 表現(例 0x1d00ffff)→ target。指数部 1 バイト + 仮数部 3 バイト。"""
+    """compact 表現(例 0x1d00ffff)→ target。指数部 1 バイト + 仮数部 3 バイト。
+    負の値(仮数部の最上位ビット)や、256 ビットに収まらない値は ValueError。"""
+    if not 0 <= bits <= 0xFFFFFFFF:
+        raise ValueError("bits は 32 ビットの整数")
     exp, mant = bits >> 24, bits & 0xFFFFFF
-    return mant << (8 * (exp - 3)) if exp > 3 else mant >> (8 * (3 - exp))
+    if mant & 0x800000:
+        raise ValueError("bits が負の target を表している")
+    target = mant << (8 * (exp - 3)) if exp > 3 else mant >> (8 * (3 - exp))
+    if target >> 256:
+        raise ValueError("bits の表す target が 256 ビットを超えている")
+    return target
 
 
 def target_to_bits(target: int) -> int:
@@ -35,6 +43,22 @@ def merkle_root(txids: list[str]) -> bytes:
             level.append(level[-1])
         level = [sha256d(level[i] + level[i + 1]) for i in range(0, len(level), 2)]
     return level[0]
+
+
+def merkle_has_duplicate_pair(txids: list[str]) -> bool:
+    """同じハッシュの組が木のどこかに並んでいるか(CVE-2012-2459)。
+
+    奇数のとき最後を複製する仕様のため、[1,2,3] と [1,2,3,3] は同じ根になる。つまり
+    「末尾を複製した別の中身」が同じブロック ID を持てる。正しいブロックに同じ組は現れないので、
+    見つけたら不正とみなす(複製で補った分は数えない)。"""
+    level = [bytes.fromhex(t)[::-1] for t in txids]
+    while len(level) > 1:
+        if any(level[i] == level[i + 1] for i in range(0, len(level) - 1, 2)):
+            return True
+        if len(level) % 2:
+            level.append(level[-1])
+        level = [sha256d(level[i] + level[i + 1]) for i in range(0, len(level), 2)]
+    return False
 
 
 def merkle_branch(txids: list[str], index: int) -> list[tuple[bytes, bool]]:
@@ -69,6 +93,10 @@ class Header:
     version: int = 1
 
     def serialize(self) -> bytes:
+        if len(self.prev_hash) != 32 or len(self.merkle) != 32:
+            raise ValueError("ヘッダのハッシュは 32 バイト")
+        if not all(0 <= v <= 0xFFFFFFFF for v in (self.time, self.bits, self.nonce)):
+            raise ValueError("ヘッダの time / bits / nonce は 32 ビットの整数")
         return struct.pack("<i32s32sIII", self.version, self.prev_hash, self.merkle, self.time, self.bits, self.nonce)
 
     def hash(self) -> bytes:

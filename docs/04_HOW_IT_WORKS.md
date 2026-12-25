@@ -1,3 +1,5 @@
+🌐 [English](en/04_HOW_IT_WORKS.md) | **日本語**
+
 # 🧠 ロジック・コード解説
 
 > **このドキュメントの目的**  
@@ -25,8 +27,8 @@
 入力が少しでも変わると → 出力が全く別の値になる一方向関数
 
 例:
-  SHA-256("hello") = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9820"
-  SHA-256("hello!") = "334d016f755cd6dc58c53a86e183882f8ec14f52fb05345887c8a5edd42c87b7"
+  SHA-256("hello") = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+  SHA-256("hello!") = "ce06092fb948d9ffac7d1a376e404b26b7575bcc11ee05a4615fef4fec3a308b"
                         ↑ 1文字違うだけで全然違う値
 
 特性:
@@ -97,7 +99,9 @@ contract LearningToken is ERC20, ERC20Burnable, Ownable {
         uint8 decimals_              // 小数桁数（例：18）
     ) ERC20(name_, symbol_) Ownable(msg.sender) {
         // ↑ コンストラクター：デプロイ時に1回だけ実行される
-        // msg.sender = デプロイしたアドレス（あなたのMetaMaskアドレス）
+        // msg.sender = このコントラクトを作った側のアドレス
+        //   直接デプロイした場合 → あなたのアドレス
+        //   TokenFactory 経由の場合 → Factory のアドレス（あとで作成者へ渡す）
 
         _customDecimals = decimals_;
 
@@ -182,7 +186,11 @@ contract TokenFactory {
         // → msg.sender（ユーザー）にオーナーを移転
         token.transferOwnership(msg.sender);
 
-        // トークン情報を保存
+        // 初期発行分も、コンストラクターの msg.sender = この Factory に入っている
+        // → 作成者へ送る（送らないと Factory に残り、誰も動かせなくなる）
+        require(token.transfer(msg.sender, token.balanceOf(address(this))), "initial supply transfer failed");
+
+        // トークン情報を保存（totalSupply は decimals を掛けた内部単位）
         tokens.push(TokenInfo({...}));
         creatorTokens[msg.sender].push(address(token));
 
@@ -203,11 +211,15 @@ contract TokenFactory {
   LearningToken の new（コンストラクター実行）
   │   → アドレス決定: keccak256(factory.address + nonce)
   │   → ストレージ初期化
-  │   → _mint() でトークン発行
+  │   → _mint() でトークン発行（受け取るのは Factory）
   │
   ↓
   transferOwnership(msg.sender)
   │   → オーナーがFactoryからユーザーに移転
+  │
+  ↓
+  transfer(msg.sender, Factory の残高)
+  │   → 初期発行分がFactoryからユーザーに移る
   │
   ↓
   emit TokenCreated イベント
@@ -247,6 +259,9 @@ class ConnectionManager:
 async def poll_blocks():
     global last_block_num, w3
     while True:                                       # 永遠にループ
+        if not await node_connected():                # Hardhat が未起動なら、2秒後にまた確認
+            await asyncio.sleep(2)
+            continue
         current = w3.eth.block_number                 # 現在のブロック番号を取得
         if current > last_block_num:                  # 新しいブロックがあれば
             for num in range(last_block_num + 1, current + 1):
@@ -255,8 +270,8 @@ async def poll_blocks():
                     "type": "new_block",
                     "data": {
                         "number": blk.number,
-                        "hash": blk.hash.hex(),        # bytes → 16進数文字列
-                        "parentHash": blk.parentHash.hex(),
+                        "hash": w3.to_hex(blk.hash),   # bytes → "0x..." の16進数文字列
+                        "parentHash": w3.to_hex(blk.parentHash),
                         "timestamp": blk.timestamp,
                         "txCount": len(blk.transactions),
                         "gasUsed": blk.gasUsed,
@@ -270,6 +285,7 @@ async def poll_blocks():
 
 Hardhat はブロック生成を push で通知する仕組みを持っていない。  
 そのため2秒ごとに `eth.block_number` を確認して新ブロックを検知する。  
+ポーリングは Hardhat の起動前でも始めるので、後から Hardhat を起動しても検知できる（上のコードは要点だけの抜粋）。
 FastAPI の `asyncio` を使うことで、この待機中も他のリクエストを処理できる（ノンブロッキング）。
 
 ---
@@ -311,6 +327,9 @@ return (
 
 ```typescript
 useEffect(() => {
+  // 0. 最初のモックブロックを作る（乱数を使うので、サーバーではなくブラウザ側で作る）
+  setBlocks(prev => prev.length ? prev : mockChain(6));
+
   // 1. WebSocket接続を試みる（バックエンドが動いていれば成功）
   try {
     const ws = new WebSocket('ws://localhost:8000/ws');
@@ -318,8 +337,8 @@ useEffect(() => {
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
       if (msg.type === 'new_block') {
-        // 新ブロックをリストの先頭に追加、最大10件を維持
-        setBlocks(prev => [msg.data, ...prev.slice(0, 9)]);
+        // 新ブロックをリストの先頭に追加、最大10件を維持（モックは取り除く）
+        setBlocks(prev => [msg.data, ...prev.filter(b => !b.isMock).slice(0, 9)]);
       }
     };
   } catch {
@@ -330,7 +349,8 @@ useEffect(() => {
   const mockInterval = setInterval(() => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       setBlocks(prev => {
-        const next = mockBlock((prev[0]?.number ?? 0) + 1);
+        // parentHash には前ブロックの hash を入れる
+        const next = mockBlock((prev[0]?.number ?? 0) + 1, prev[0]?.hash ?? randHex());
         return [next, ...prev.slice(0, 9)];
       });
     }
@@ -403,6 +423,8 @@ async function mine(blockData: string, difficulty: number, ...) {
 }
 ```
 
+実際のコードには上限がある。平均試行回数（16^難易度）の 8 倍まで試して見つからなければ、打ち切ったことを画面に表示する（その確率は約 0.03%）。
+
 ### 難易度と計算量の関係
 
 ```
@@ -415,9 +437,9 @@ difficulty=2: ハッシュの先頭が "00" から始まる確率 = 1/256
 difficulty=3: ハッシュの先頭が "000" から始まる確率 = 1/4096
               平均試行回数 = 16^3 = 4,096回
 
-本番Bitcoin（2024年現在）:
-              ハッシュの先頭が "000...（約73桁）" から始まる必要がある
-              平均試行回数 ≈ 10^22 回
+本番Bitcoin（2024年ごろ）:
+              ハッシュ（16進64桁）の先頭 約20桁 がゼロになる必要がある
+              平均試行回数 ≈ 数 × 10^23 回（≒ 16^20）
               世界中のマシンが協力して平均10分で1回発見
 ```
 
@@ -500,6 +522,7 @@ const { writeContract, data: txHash, isPending, error } = useWriteContract();
 const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash: txHash });
 
 const deploy = () => {
+  if (!form.name || !form.symbol || invalidSupply) return;  // 発行枚数は「正の整数」か検証済み
   writeContract({
     address: FACTORY_ADDRESS,        // 呼び出し先のコントラクトアドレス
     abi: FACTORY_ABI,               // コントラクトのインターフェース定義
@@ -576,7 +599,7 @@ MetaMask ポップアップ（署名）
   ↓ (署名済みTX)
 Hardhat ノード（JSON-RPC）
   ↓ (EVM実行)
-TokenFactory.createToken() → new LearningToken() → transferOwnership()
+TokenFactory.createToken() → new LearningToken() → transferOwnership() → transfer()
   ↓ (ブロックに含まれる)
 useWaitForTransactionReceipt が isSuccess=true
   ↓ (React state更新)

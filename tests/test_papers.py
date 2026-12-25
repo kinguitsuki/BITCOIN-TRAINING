@@ -67,7 +67,7 @@ def test_header_size_matches_whitepaper_claim():
 
 
 def test_spv_client_verifies_payment_with_headers_only():
-    chain = Chain(Params(halving_interval=100, retarget_interval=100))
+    chain = Chain(Params(halving_interval=100, retarget_interval=100, coinbase_maturity=1))
     payers = [Wallet.new() for _ in range(5)]
     bob = Wallet.new()
     for w in payers:
