@@ -12,8 +12,8 @@ ChainLab ワンクリックランチャー
     python launcher.py
 
 前提:
-    - Node.js 18+   https://nodejs.org
-    - Python 3.10+
+    - Node.js 22+   https://nodejs.org
+    - Python 3.10〜3.14
     - pip install -r backend/requirements.txt
 """
 

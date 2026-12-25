@@ -67,7 +67,7 @@ pytest tests                       # 110 tests (without fastapi, the 7 backend t
 
 ---
 
-## Quick Launch (prerequisites: Node.js 18+ and Python 3.10–3.14 installed)
+## Quick Launch (prerequisites: Node.js 22+ and Python 3.10–3.14 installed)
 
 ```bash
 # ① Install the backend dependencies (first time only)

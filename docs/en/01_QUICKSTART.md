@@ -11,7 +11,7 @@
 
 | What you need | How to check | If you don't have it |
 |---|---|---|
-| Node.js 18 or later | Type `node -v` in a terminal | See the next section |
+| Node.js 22 or later (Hardhat requirement) | Type `node -v` in a terminal | See the next section |
 | Python 3.10–3.14 | Type `python --version` in a terminal | See the next section |
 | MetaMask (browser extension) | Check whether it is installed in Chrome | Install it from the link below |
 
