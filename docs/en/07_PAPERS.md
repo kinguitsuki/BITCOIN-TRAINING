@@ -4,6 +4,7 @@
 
 These are paper claims reproduced in code and checked. Titles, authors, and submission dates were confirmed on the arXiv abstract pages (or the whitepaper PDF) (2026-12-25).
 Each implementation has **tests that check it against the paper's numbers and properties** (`tests/test_papers.py`).
+Figures of what happens when the parameters change (heatmaps, proof sizes, and more) are in the [Implementation Summary](08_IMPLEMENTATION_SUMMARY.md).
 
 | # | Paper | Implementation | What was checked |
 |---|---|---|---|

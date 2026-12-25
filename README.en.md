@@ -23,17 +23,28 @@ In addition to the learning app, this is the part where **the mechanisms themsel
 | ② Building an Ethereum chain and a setup guide (Docker + geth, Hardhat) | [guide](docs/en/05_ETHEREUM_CHAIN_SETUP.md), [`docker/ethereum/`](docker/ethereum/) | geth started in a container; transfer and deployment verified on real hardware |
 | ③ Three paper implementations (whitepaper §11 attack probability, SPV, Selfish Mining) | [`papers/`](papers/), [guide](docs/en/07_PAPERS.md) | Matches the whitepaper's numerical table to the 6th decimal place / matches the analytic solution within ±0.01 |
 
-![selfish mining](docs/img/selfish_mining.png)
+**In pictures**: the path from creating a transaction to confirmation and reorg, on one page with the actual function names.
+How the parameters behave (difficulty, maturity, confirmations, attacker share, and so on) was measured by running the code; the figures and tables are in the [Implementation Summary](docs/en/08_IMPLEMENTATION_SUMMARY.md).
+
+![The flow of Bitcoin](docs/img/btc_flow.en.png)
+
+| Difficulty and number of hashes | Confirmations and attack success |
+|---|---|
+| ![Difficulty and number of hashes](docs/img/param_pow.en.png) | ![Attack success probability](docs/img/param_nakamoto.en.png) |
+| **Selfish Mining revenue** | **Maturity and time rules** |
+| ![Selfish Mining](docs/img/param_selfish.en.png) | ![Maturity and time rules](docs/img/param_rules.en.png) |
 
 ```bash
 python scripts/demo_minibtc.py     # Mine → send → reject a double spend → halving
 pip install -r requirements-dev.txt
 pytest tests                       # 110 tests (without fastapi, the 7 backend tests are skipped; matplotlib is only for regenerating figures)
+python scripts/measure_params.py       # Re-measure how the parameters behave (standard library only)
+python scripts/make_param_figures.py   # Turn the measurements into figures (needs matplotlib)
 ```
 
 **A bug that was found (fixed)**: In `TokenFactory.createToken`, the initial supply of the issued token stayed in the Factory instead of going to the creator, and could not be moved. I reproduced it on geth and verified it after the fix ([details](docs/en/05_ETHEREUM_CHAIN_SETUP.md#bug-found-while-writing-the-guide-fixed)).
 
-**Limits**: The mini Bitcoin is not compatible with the real network. P2P, the script language, a block size limit, binding signatures to the block (witness commitment), fee-based transaction replacement (RBF), and persistence are left out ([what was left out](docs/en/06_BITCOIN_FROM_SCRATCH.md#what-was-left-out-differences-from-the-real-thing)). Reward maturity (100 blocks) and the timestamp rules (median of the last 11 blocks, at most 2 hours ahead) are implemented. The Hardhat tests (`blockchain/test/`) have not been run, because a native module was blocked in this development environment.
+**Limits**: The mini Bitcoin is not compatible with the real network. P2P, the script language, a block size limit, binding signatures to the block (witness commitment), fee-based transaction replacement (RBF), and persistence are left out ([what was left out](docs/en/06_BITCOIN_FROM_SCRATCH.md#what-was-left-out-differences-from-the-real-thing)). Reward maturity (100 blocks) and the timestamp rules (median of the last 11 blocks, at most 2 hours ahead) are implemented. The Hardhat tests (`blockchain/test/`) cannot run on the author's PC (a native module is blocked), but they run and pass on GitHub Actions (Node 22).
 
 **Security note**: The frontend's Next.js is the latest release of the 14 line (14.2.35, published 2025-12-11), but fixes for later vulnerabilities have not been released for 14, so critical / high findings remain in `npm audit`. Resolving them requires upgrading to 15 or later, which is recommended but not done yet. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
 
@@ -48,6 +59,7 @@ pytest tests                       # 110 tests (without fastapi, the 7 backend t
 | [⛓ Ethereum Chain Setup Guide](docs/en/05_ETHEREUM_CHAIN_SETUP.md) | Those who want to stand up a chain themselves | Steps for geth (Docker) and Hardhat, problems hit on real hardware |
 | [₿ Building Bitcoin from Scratch](docs/en/06_BITCOIN_FROM_SCRATCH.md) | Those who want to understand the mechanisms through implementation | Structure of `minibtc/`, what was verified, differences from the real thing |
 | [📄 Paper Implementations](docs/en/07_PAPERS.md) | Those who read papers | Reproduction results for whitepaper §11, SPV, and Selfish Mining |
+| [📊 Implementation Summary](docs/en/08_IMPLEMENTATION_SUMMARY.md) | Those who want everything in one place | Module structure, parameter tables, measured results in figures and tables, design decisions, reproduction steps |
 
 **→ Start with the [⚡ Quick Start](docs/en/01_QUICKSTART.md)**
 

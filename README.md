@@ -23,17 +23,28 @@ Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚
 | ② Ethereum チェーンの構築と手順書(Docker + geth、Hardhat) | [手順書](docs/05_ETHEREUM_CHAIN_SETUP.md)、[`docker/ethereum/`](docker/ethereum/) | geth はコンテナで起動し、送金とデプロイを実機確認 |
 | ③ 論文実装 3 件(白書 §11 の攻撃確率、SPV、Selfish Mining) | [`papers/`](papers/)、[解説](docs/07_PAPERS.md) | 白書の数値表と小数第 6 位まで一致 / 解析解と ±0.01 |
 
-![selfish mining](docs/img/selfish_mining.png)
+**図で見る**: 取引ができてから承認・リオルグまでの流れを、実際の関数名つきで 1 枚にしました。
+難易度・成熟・承認数・攻撃者の割合などのパラメータの効き方は、コードを動かして測り、[実装まとめ](docs/08_IMPLEMENTATION_SUMMARY.md)に図と表で載せています。
+
+![ビットコインの流れ](docs/img/btc_flow.png)
+
+| 難易度とハッシュ回数 | 承認数と攻撃の成功確率 |
+|---|---|
+| ![難易度とハッシュ回数](docs/img/param_pow.png) | ![攻撃の成功確率](docs/img/param_nakamoto.png) |
+| **Selfish Mining の取り分** | **成熟と時刻の規則** |
+| ![Selfish Mining](docs/img/param_selfish.png) | ![成熟と時刻の規則](docs/img/param_rules.png) |
 
 ```bash
 python scripts/demo_minibtc.py     # 採掘 → 送金 → 二重支払いの拒否 → 半減期
 pip install -r requirements-dev.txt
 pytest tests                       # 110 件(fastapi が無いと backend の 7 件はスキップ。matplotlib は図の再生成のみ)
+python scripts/measure_params.py       # パラメータの効き方を測り直す(標準ライブラリだけ)
+python scripts/make_param_figures.py   # 測定結果を図にする(matplotlib が必要)
 ```
 
 **見つかった不具合(修正済み)**: `TokenFactory.createToken` で、発行したトークンの初期発行分が作成者ではなく Factory に残り、動かせなくなっていました。geth 上で再現し、修正後に確認しています([詳細](docs/05_ETHEREUM_CHAIN_SETUP.md#手順書づくりで見つかった不具合修正済み))。
 
-**限界**: ミニ Bitcoin は本物のネットワークと互換性がありません。P2P、スクリプト言語、ブロックサイズの上限、署名のブロックへの結び付け(witness commitment)、手数料による取引の置き換え(RBF)、永続化は省略しています([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。報酬の成熟(100 ブロック)と時刻の規則(直近 11 ブロックの中央値、2 時間先まで)は実装しています。Hardhat のテスト(`blockchain/test/`)は、この開発環境でネイティブモジュールがブロックされたため未実行です。
+**限界**: ミニ Bitcoin は本物のネットワークと互換性がありません。P2P、スクリプト言語、ブロックサイズの上限、署名のブロックへの結び付け(witness commitment)、手数料による取引の置き換え(RBF)、永続化は省略しています([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。報酬の成熟(100 ブロック)と時刻の規則(直近 11 ブロックの中央値、2 時間先まで)は実装しています。Hardhat のテスト(`blockchain/test/`)は、作者の PC ではネイティブモジュールがブロックされて動かせず、GitHub Actions(Node 22)で実行して通ることを確認しています。
 
 **セキュリティ上の注意**: フロントエンドの Next.js は 14 系の最新版(14.2.35、2025-12-11 公開)ですが、それ以降の脆弱性の修正は 14 系に出ておらず、`npm audit` で critical / high が残ります(解消には 15 系以上への更新が必要)。自分の PC(`127.0.0.1`)での学習用に限り、外部に公開しないでください。
 
@@ -48,6 +59,7 @@ pytest tests                       # 110 件(fastapi が無いと backend の 7 
 | [⛓ Ethereum チェーン構築手順書](docs/05_ETHEREUM_CHAIN_SETUP.md) | チェーンを自分で立てたい人 | geth(Docker)と Hardhat の手順、実機で踏んだ問題 |
 | [₿ Bitcoin をゼロから作る](docs/06_BITCOIN_FROM_SCRATCH.md) | 仕組みを実装で理解したい人 | `minibtc/` の構成、確かめたこと、本物との違い |
 | [📄 論文実装](docs/07_PAPERS.md) | 論文を読む人 | 白書 §11・SPV・Selfish Mining の再現結果 |
+| [📊 実装まとめ](docs/08_IMPLEMENTATION_SUMMARY.md) | 全体をまとめて見たい人 | モジュール構成・パラメータ表・実測結果の図と表・設計判断・再現手順 |
 
 **→ まずは [⚡ クイックスタート](docs/01_QUICKSTART.md) から始める**
 

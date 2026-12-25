@@ -91,7 +91,7 @@ npm test                          # Run test/LearningToken.test.js
 
 - The test private keys are the defaults that Hardhat publishes. **Never use them on an account that holds real assets.**
 - The tests run by `npm test` include a regression test that guards against the `TokenFactory` bug (below).
-  On this PC, starting Hardhat's built-in network was blocked and the tests could not be run, so **the tests themselves have not been run**.
+  On this PC, starting Hardhat's built-in network was blocked and the tests could not be run, so **the tests were not run locally** (they run and pass on GitHub Actions, Node 22).
   The same bug was confirmed, and the fix verified, on the geth chain in A.
 
 ## Bug found while writing the guide (fixed)

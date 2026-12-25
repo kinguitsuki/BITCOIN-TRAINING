@@ -4,6 +4,7 @@
 
 Bitcoin の仕組みを、標準ライブラリだけの Python(約 750 行)で実際に動かしました。
 **学習用です。実際のネットワークとは繋がらず、本物の Bitcoin とは互換性がありません**(下の「省略したこと」参照)。
+パラメータの一覧と実測の図は [実装まとめ](08_IMPLEMENTATION_SUMMARY.md) にあります。
 
 ```mermaid
 flowchart TB

@@ -4,6 +4,7 @@
 
 I actually got Bitcoin's mechanisms running in Python using only the standard library (about 750 lines).
 **This is for learning. It does not connect to the real network and is not compatible with real Bitcoin** (see "What Was Left Out" below).
+The parameter list and measured figures are in the [Implementation Summary](08_IMPLEMENTATION_SUMMARY.md).
 
 ```mermaid
 flowchart TB
