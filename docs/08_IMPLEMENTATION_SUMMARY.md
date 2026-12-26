@@ -41,10 +41,10 @@
 | [`minibtc/wallet.py`](../minibtc/wallet.py) | 秘密鍵の保管 | 秘密鍵 → 公開鍵・アドレス | `Wallet.new` `.pubkey` `.address` |
 | [`minibtc/tx.py`](../minibtc/tx.py) | 取引(UTXO モデル) | 使う出力 + 送り先 → 取引、取引 → `txid` | `TxIn` `TxOut` `Tx.check` `Tx.sign_input` `Tx.verify_input` `coinbase` |
 | [`minibtc/block.py`](../minibtc/block.py) | ヘッダ、PoW、マークル木 | ヘッダ → 条件を満たす nonce / txid の列 → 根・枝 | `Header.serialize`(80 バイト)`Header.work` `mine` `bits_to_target` `merkle_root` `merkle_branch` `verify_merkle_branch` |
-| [`minibtc/chain.py`](../minibtc/chain.py) | 検証規則、UTXO 集合、mempool、鎖の選択 | ブロック → 受理(先端が変わったら `True`)か `InvalidBlock` | `Params` `Chain.add_block` `submit_tx` `pay` `mine_block` `expected_bits` `median_time_past` `spendable` |
+| [`minibtc/chain.py`](../minibtc/chain.py) | 検証規則、UTXO 集合、mempool、鎖の選択 | ブロック → 受理(先端が変わったら `True`)か `InvalidBlock` | `Params` `Chain.add_block` `submit_tx` `pay` `mine_block` `expected_bits` `retarget_bits` `median_time_past` `spendable` |
 | [`papers/nakamoto_attack.py`](../papers/nakamoto_attack.py) | 白書 §11 の攻撃確率 | 攻撃者の割合 `q`、承認数 `z` → 確率 | `attacker_success_probability`(白書の式)`attacker_success_probability_exact` `simulate` |
 | [`papers/selfish_mining.py`](../papers/selfish_mining.py) | Selfish Mining | 割合 `alpha`、同点時の割合 `gamma` → 報酬の割合 | `analytic_revenue` `threshold` `simulate` |
-| [`papers/spv.py`](../papers/spv.py) | 簡易支払い検証 | ブロック + txid → 証明 / ヘッダ + 証明 → 真偽 | `prove` `spv_verify` `MerkleProof` `header_bytes_per_year` |
+| [`papers/spv.py`](../papers/spv.py) | 簡易支払い検証 | ブロック + txid → 証明 / ヘッダ + 証明 + ジェネシスの ID + `Params` → 真偽 | `prove` `spv_verify` `verified_header_chain` `MerkleProof` `header_bytes_per_year` |
 
 `Chain.add_block()` の検査の順番: 親がある → `bits` が規則どおり → PoW → 時刻 → マークル根 → 木の中の重複(CVE-2012-2459)→ 先頭がコインバース → 高さの記録 → 各取引(存在・成熟・署名・金額)→ 報酬の上限。
 PoW の確認は 1 回のハッシュで済み、取引ごとの署名検証は重い(下の速度を参照)ので、安い検査が先に来ています。
@@ -68,7 +68,7 @@ PoW の確認は 1 回のハッシュで済み、取引ごとの署名検証は�
 |---|---|---|---|
 | `MEDIAN_TIME_SPAN` | 11 | 時刻の下限を決める、直近ブロックの数 | 大きいほど、時刻を操作しにくいが下限が古くなる |
 | `MAX_FUTURE_SECONDS` | 7200 | 現在時刻より先に許す幅 | 大きいほど、未来の時刻で難易度を下げる余地が広がる |
-| 難易度の変化幅 | 1/4〜4 倍 | 1 回の調整での上限と下限(`expected_bits`) | 広げると早く追いつくが、極端な時刻に弱くなる |
+| 難易度の変化幅 | 1/4〜4 倍 | 1 回の調整での上限と下限(`retarget_bits`) | 広げると早く追いつくが、極端な時刻に弱くなる |
 | `MAX_MONEY` | 2,100 万 BTC | 1 つの出力・合計の上限 | — |
 
 論文実装のパラメータ:
@@ -140,7 +140,7 @@ PoW の確認は 1 回のハッシュで済み、取引ごとの署名検証は�
 
 - `MerkleProof` が枝だけより大きいのは、木の深さを確かめるために、コインバースとその枝も渡すから(途中のハッシュを取引と偽る証明を防ぐ)。取引が 11 個以下では、全 txid を渡すほうが小さい。
 - 数え方: ハッシュは 1 個 32 バイト。左右の向きを表す情報は含めない。取引は 1 入力・2 出力(234 バイト)で、独自の形式なので本物の Bitcoin のサイズとは違います。
-- どの行も、作った証明が `spv_verify()` に通ることを確認しています。
+- どの行も、作った証明が `spv_verify()` に通ることを確認しています(大きさの測定なので、そのブロック自身をジェネシスとして渡しています。複数ブロックの鎖での検証はテストにあります)。
 
 ### 4.5 承認数と攻撃の成功確率
 
@@ -185,7 +185,7 @@ PoW の確認は 1 回のハッシュで済み、取引ごとの署名検証は�
 | 署名 `Tx.sign_input()` | 約 18 ミリ秒 |
 | 署名の検証 `Tx.verify_input()` | 約 18 ミリ秒 |
 
-測定に使った 1 台の PC(Windows 11、Python 3.14.11)での値で、同じ PC でも実行ごとに 1.5 倍ほど変わりました。ほかの節の数値は、同じ環境で 2 回測って完全に一致しています。
+測定に使った 1 台の PC(Windows 11、Python 3.14.11)での値で、同じ PC でも実行ごとに最大で 2 倍ほど変わりました。ほかの節の数値は、同じ環境で 2 回測って完全に一致しています。
 
 ## 5. 設計判断
 
@@ -208,7 +208,7 @@ PoW の確認は 1 回のハッシュで済み、取引ごとの署名検証は�
 - **メモリ**: UTXO 集合をブロックごとに複製するので、ブロック数 × UTXO 数で増える。数百ブロックの実験向けで、長い鎖には向かない。
 - **`pay()` は確定した出力しか使わない。** 確認待ちのおつりは、次のブロックまで使えない。
 - **`mine()` は nonce を使い切ると `RuntimeError`。** 時刻を変えて続ける処理はない(学習用の難易度では、まず起きない)。
-- **`spv_verify()` は包含だけを確かめる。** 渡されたヘッダの PoW や、ヘッダどうしのつながりは検査しない。最も仕事量の多い鎖のヘッダを選ぶのは、呼び出し側の責任。
+- **`spv_verify()` は 1 本の鎖だけを見る。** ジェネシスまでの連鎖・難易度・PoW と取引の包含は検査するが、時刻の規則(中央値、2 時間先まで)は検査しない。最も仕事量の多い鎖を選ぶことと、承認数を数えることは、呼び出し側の責任。呼ぶたびにジェネシスから検査し直すので、長い鎖には向かない。
 - **整数演算が一定時間でない。** 本物の秘密鍵に使ってはいけない。
 - **Selfish Mining は分配比だけ。** 難易度調整後の時間あたりの収益や、複数の攻撃者は扱わない。
 - 測定の範囲: 難易度は 14 ビットまで、難易度調整は 64 ブロック間隔だけ。既定の 2016 ブロック間隔では測っていない。

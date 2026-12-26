@@ -273,32 +273,36 @@ def test_rfc6979_public_vector():
 # ── 11. SPV ────────────────────────────────────────────────
 def test_spv_rejects_internal_nodes_and_empty_branch():
     chain, w = new_chain(), Wallet.new()
+    genesis_id = chain.tip
     for _ in range(3):
         chain.mine_block(w.address)
     for k in [k for k, o in chain.utxo().items() if o.address == w.address]:
         chain.submit_tx(signed(w, [k], [TxOut(COIN, w.address)]))
     block = chain.mine_block(w.address)
     assert len(block.txs) == 4
-    headers = {block.id: block.header}
+    headers = {b.id: b.header for b in chain.blocks.values()}
     ids = [t.txid for t in block.txs]
     proof = spv.prove(chain, block, ids[0])
-    assert all(spv.spv_verify(headers, block.id, t, spv.prove(chain, block, t)) for t in ids)
+    assert all(spv.spv_verify(headers, block.id, t, spv.prove(chain, block, t), genesis_id, chain.p) for t in ids)
 
     def attack(txid, branch):
         if hasattr(proof, "coinbase"):
             branch = spv.MerkleProof(branch, proof.coinbase, proof.coinbase_branch)
-        return spv.spv_verify(headers, block.id, txid, branch)
+        return spv.spv_verify(headers, block.id, txid, branch, genesis_id, chain.p)
 
     assert not attack(block.header.merkle[::-1].hex(), [])              # 根そのもの + 空の枝
     node = sha256d(bytes.fromhex(ids[0])[::-1] + bytes.fromhex(ids[1])[::-1])
     assert not attack(node[::-1].hex(), list(proof)[1:])                # 途中のハッシュ
-    assert not spv.spv_verify(headers, block.id, ids[0], list(proof))   # 深さの証拠がない
+    assert not spv.spv_verify(headers, block.id, ids[0], list(proof), genesis_id, chain.p)   # 深さの証拠がない
 
 
 def test_spv_single_transaction_block():
     chain = new_chain()
+    genesis_id = chain.tip
     block = chain.mine_block(Wallet.new().address)                      # 取引 1 つなら、空の枝が正しい
-    assert spv.spv_verify({block.id: block.header}, block.id, block.txs[0].txid, spv.prove(chain, block, block.txs[0].txid))
+    headers = {b.id: b.header for b in chain.blocks.values()}
+    txid = block.txs[0].txid
+    assert spv.spv_verify(headers, block.id, txid, spv.prove(chain, block, txid), genesis_id, chain.p)
 
 
 # ── 12. UTXO の不変性 ──────────────────────────────────────

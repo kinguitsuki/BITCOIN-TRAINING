@@ -32,7 +32,7 @@ flowchart TB
 ```bash
 python scripts/demo_minibtc.py     # Mine → send → reject a double spend → halving
 pip install -r requirements-dev.txt
-pytest tests                       # 110 tests (minibtc, papers, launcher, backend)
+pytest tests                       # 121 tests (minibtc, papers, launcher, backend)
 ```
 
 ## What Was Verified

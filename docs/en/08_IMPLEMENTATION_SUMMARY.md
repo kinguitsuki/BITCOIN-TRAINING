@@ -41,10 +41,10 @@ The dependency order is `crypto → tx → block → chain` (foundation on the l
 | [`minibtc/wallet.py`](../../minibtc/wallet.py) | Holds the private key | private key → public key, address | `Wallet.new` `.pubkey` `.address` |
 | [`minibtc/tx.py`](../../minibtc/tx.py) | Transactions (UTXO model) | outputs to spend + destination → transaction; transaction → `txid` | `TxIn` `TxOut` `Tx.check` `Tx.sign_input` `Tx.verify_input` `coinbase` |
 | [`minibtc/block.py`](../../minibtc/block.py) | Header, PoW, Merkle tree | header → a nonce that satisfies the target / list of txids → root, branch | `Header.serialize` (80 bytes) `Header.work` `mine` `bits_to_target` `merkle_root` `merkle_branch` `verify_merkle_branch` |
-| [`minibtc/chain.py`](../../minibtc/chain.py) | Validation rules, UTXO set, mempool, chain selection | block → accepted (`True` if the tip changed) or `InvalidBlock` | `Params` `Chain.add_block` `submit_tx` `pay` `mine_block` `expected_bits` `median_time_past` `spendable` |
+| [`minibtc/chain.py`](../../minibtc/chain.py) | Validation rules, UTXO set, mempool, chain selection | block → accepted (`True` if the tip changed) or `InvalidBlock` | `Params` `Chain.add_block` `submit_tx` `pay` `mine_block` `expected_bits` `retarget_bits` `median_time_past` `spendable` |
 | [`papers/nakamoto_attack.py`](../../papers/nakamoto_attack.py) | Attack probability of whitepaper §11 | attacker share `q`, confirmations `z` → probability | `attacker_success_probability` (whitepaper formula) `attacker_success_probability_exact` `simulate` |
 | [`papers/selfish_mining.py`](../../papers/selfish_mining.py) | Selfish Mining | share `alpha`, tie share `gamma` → share of rewards | `analytic_revenue` `threshold` `simulate` |
-| [`papers/spv.py`](../../papers/spv.py) | Simplified payment verification | block + txid → proof / headers + proof → true or false | `prove` `spv_verify` `MerkleProof` `header_bytes_per_year` |
+| [`papers/spv.py`](../../papers/spv.py) | Simplified payment verification | block + txid → proof / headers + proof + genesis ID + `Params` → true or false | `prove` `spv_verify` `verified_header_chain` `MerkleProof` `header_bytes_per_year` |
 
 Order of checks in `Chain.add_block()`: the parent exists → `bits` follows the rule → PoW → time → Merkle root → duplicates in the tree (CVE-2012-2459) → the first transaction is a coinbase → its recorded height → each transaction (existence, maturity, signature, amount) → reward limit.
 Checking the PoW takes a single hash while verifying the signatures of each transaction is expensive (see the speeds below), so the cheap checks come first.
@@ -68,7 +68,7 @@ Constants in the code:
 |---|---|---|---|
 | `MEDIAN_TIME_SPAN` | 11 | Number of recent blocks that set the lower time limit | Larger: harder to manipulate, but the limit lags further behind |
 | `MAX_FUTURE_SECONDS` | 7200 | How far past the current time is allowed | Larger: more room to lower the difficulty with future timestamps |
-| Difficulty change range | 1/4 to 4x | Limits of a single adjustment (`expected_bits`) | Wider: catches up faster, but is weaker against extreme timestamps |
+| Difficulty change range | 1/4 to 4x | Limits of a single adjustment (`retarget_bits`) | Wider: catches up faster, but is weaker against extreme timestamps |
 | `MAX_MONEY` | 21 million BTC | Limit for one output and for the total | — |
 
 Parameters of the paper implementations:
@@ -140,7 +140,7 @@ Because the median is used, one badly wrong timestamp (height 7 in the figure) h
 
 - `MerkleProof` is larger than the branch alone because it also carries the coinbase and its branch, to check the depth of the tree (this blocks proofs that pass off an internal hash as a transaction). With 11 or fewer transactions, sending every txid is smaller.
 - How sizes are counted: 32 bytes per hash, without the left/right information. A transaction has 1 input and 2 outputs (234 bytes) in this project's own format, so sizes differ from real Bitcoin.
-- For every row, the proof was confirmed to pass `spv_verify()`.
+- For every row, the proof was confirmed to pass `spv_verify()` (since only size is measured, the block itself is passed as genesis; verification over multi-block chains is covered by the tests).
 
 ### 4.5 Confirmations and attack success
 
@@ -185,7 +185,7 @@ It is not exactly 21 million because halving drops fractions of a satoshi (a rig
 | Signing, `Tx.sign_input()` | about 18 ms |
 | Verifying a signature, `Tx.verify_input()` | about 18 ms |
 
-These are from the one PC used for measuring (Windows 11, Python 3.14.11), and varied by about 1.5x between runs on that PC. The numbers in the other sections matched exactly across two runs in the same environment.
+These are from the one PC used for measuring (Windows 11, Python 3.14.11), and varied by up to about 2x between runs on that PC. The numbers in the other sections matched exactly across two runs in the same environment.
 
 ## 5. Design decisions
 
@@ -208,7 +208,7 @@ These are from the one PC used for measuring (Windows 11, Python 3.14.11), and v
 - **Memory**: the UTXO set is copied for every block, so memory grows with blocks × UTXOs. It suits experiments of several hundred blocks, not long chains.
 - **`pay()` uses only confirmed outputs.** Change awaiting confirmation cannot be used until the next block.
 - **`mine()` raises `RuntimeError` when nonces run out.** Nothing changes the time and continues (very unlikely at learning difficulties).
-- **`spv_verify()` checks inclusion only.** It does not check the PoW of the given headers or the links between them. Choosing the headers of the chain with the most work is up to the caller.
+- **`spv_verify()` looks at a single chain.** It checks the links back to genesis, the difficulty, the PoW, and the inclusion of the transaction, but not the timestamp rules (median, at most 2 hours ahead). Choosing the chain with the most work and counting confirmations are up to the caller. It re-checks from genesis on every call, so it does not suit long chains.
 - **Integer arithmetic is not constant-time.** Do not use it with real private keys.
 - **Selfish Mining covers only the share of rewards.** Revenue per unit time after difficulty adjustment and multiple attackers are not covered.
 - Range of measurement: difficulty up to 14 bits, and difficulty adjustment only at a 64-block interval. The default 2016-block interval was not measured.

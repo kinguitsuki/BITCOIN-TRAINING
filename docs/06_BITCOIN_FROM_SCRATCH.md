@@ -32,7 +32,7 @@ flowchart TB
 ```bash
 python scripts/demo_minibtc.py     # 採掘 → 送金 → 二重支払いの拒否 → 半減期
 pip install -r requirements-dev.txt
-pytest tests                       # 110 件(minibtc・論文・launcher・backend)
+pytest tests                       # 121 件(minibtc・論文・launcher・backend)
 ```
 
 ## 何を確かめたか

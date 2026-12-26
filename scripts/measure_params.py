@@ -196,14 +196,15 @@ def measure_merkle(n: int = 5, target: int = 2) -> dict:
 def measure_spv() -> dict:
     real = Tx([TxIn("11" * 32, 0)], [TxOut(COIN, B.address), TxOut(COIN, A.address)])
     real.sign_input(0, A.priv)
-    rows = []
+    rows, params = [], Params()
     for n in (1, 2, 3, 4, 5, 8, 9, 16, 17, 32, 64, 65, 128, 256, 257, 512, 1024, 1025, 2048, 4096):
         txs = sample_txs(n)
         root = merkle_root([t.txid for t in txs])
-        blk = Block(Header(b"\x00" * 32, root, 1_700_000_000, 0x207FFFFF), txs)
+        blk = Block(mine(Header(b"\x00" * 32, root, 1_700_000_000, params.genesis_bits)), txs)
         txid = txs[-1].txid
         proof = spv.prove(None, blk, txid)       # prove は chain を参照しない
-        assert spv.spv_verify({"b": blk.header}, "b", txid, proof)
+        # 枝の大きさだけを測るので、このブロック自身をジェネシス(信頼の起点)として渡す
+        assert spv.spv_verify({blk.id: blk.header}, blk.id, txid, proof, blk.id, params)
         rows.append({"txs": n, "branch_hashes": len(proof), "branch_bytes": 32 * len(proof),
                      "full_proof_bytes": 32 * (len(proof) + len(proof.coinbase_branch))
                      + len(proof.coinbase._serialize(True)),

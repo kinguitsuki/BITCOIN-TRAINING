@@ -58,6 +58,15 @@ class Utxo:
 OutPoint = tuple[str, int]
 
 
+def retarget_bits(p: Params, first: Header, last: Header) -> int:
+    """難易度調整: 区間の最初と最後のヘッダの時刻から、次の区間の bits を決める。
+    ヘッダだけで計算できるので、フルノード(Chain)と軽量クライアント(papers/spv.py)が同じ規則を使う。"""
+    expected = p.target_spacing * (p.retarget_interval - 1)
+    actual = max(expected // 4, 1, min(last.time - first.time, expected * 4))   # 急な変化は 1/4〜4 倍に制限
+    new_target = min(bits_to_target(last.bits) * actual // expected, MAX_TARGET)
+    return target_to_bits(max(new_target, 1))
+
+
 class Chain:
     def __init__(self, params: Params | None = None, clock: Callable[[], float] = time.time):
         self.p = params or Params()
@@ -133,11 +142,7 @@ class Chain:
         first_id = parent_id
         for _ in range(self.p.retarget_interval - 1):
             first_id = self.blocks[first_id].header.prev_hash[::-1].hex()
-        actual = parent.header.time - self.blocks[first_id].header.time
-        expected = self.p.target_spacing * (self.p.retarget_interval - 1)
-        actual = max(expected // 4, 1, min(actual, expected * 4))         # 急な変化は 1/4〜4 倍に制限
-        new_target = min(bits_to_target(parent.header.bits) * actual // expected, MAX_TARGET)
-        return target_to_bits(max(new_target, 1))
+        return retarget_bits(self.p, self.blocks[first_id].header, parent.header)
 
     # ── 検証 ────────────────────────────────────────────────────
     @staticmethod
