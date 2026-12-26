@@ -52,8 +52,8 @@ python scripts/make_param_figures.py   # Turn the measurements into figures (nee
 - SPV verification (`spv_verify()`) checks the header links back to genesis, the difficulty, the PoW, and the inclusion of the transaction. It does not check the timestamp rules or choose the chain with the most work among several; that is up to the caller.
 
 **Known frontend vulnerabilities (not resolved)**
-- Next.js is the latest release of the 14 line (14.2.35), but fixes for vulnerabilities disclosed since then have not been released for 14. On 2026-12-26, `npm audit` reported 36 findings including transitive dependencies (1 critical, 24 high, 11 moderate). The critical one is Next.js itself, with advisories for unauthenticated remote code execution (including one that affects servers hosted on Windows).
-- Resolving them requires upgrading to Next.js 15 or later, which is **not done yet**. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
+- Next.js was upgraded to the 15 line (15.5.31, React 19). The critical advisories on the former 14.2.35 (including unauthenticated remote code execution) are resolved. On 2026-12-26, `npm audit` reported 31 findings including transitive dependencies (0 critical, 19 high, 12 moderate). Most remaining ones come from the wallet-connection stack (wagmi / RainbowKit / WalletConnect) as transitive dependencies; Next.js itself still has a moderate advisory. After the upgrade I only confirmed that `tsc --noEmit` and `next build` succeed; I did not operate the UI in a browser.
+- The remaining findings depend on updates to the wallet-side dependencies. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
 
 **Where things were tested**
 - The Hardhat tests (`blockchain/test/`) have been run and seen to pass **only on GitHub Actions (Ubuntu, Node 22)**. They cannot run on the author's PC (Windows) because a native module is blocked.
@@ -125,7 +125,7 @@ BITCOIN-TRAINING/
 │   │   └── TokenFactory.sol    Token-creating factory
 │   └── scripts/deploy.js
 ├── backend/                 ← FastAPI (Hardhat proxy + WebSocket)
-├── frontend/                ← Next.js 14 (all of the UI)
+├── frontend/                ← Next.js 15 (all of the UI)
 │   └── src/
 │       ├── components/      ← BlockVisualizer / TokenFactory / Mining / UTXO
 │       ├── app/             ← Pages (/ / /ethereum / /bitcoin)
@@ -139,7 +139,7 @@ BITCOIN-TRAINING/
 ## Tech Stack
 
 ```
-Frontend:  Next.js 14 + wagmi v2 + RainbowKit + Framer Motion
+Frontend:  Next.js 15 + wagmi v2 + RainbowKit + Framer Motion
 Backend:   FastAPI + web3.py + WebSocket
 Chain:     Hardhat (local) / Sepolia (testnet)
 Contracts: Solidity 0.8.24 + OpenZeppelin v5

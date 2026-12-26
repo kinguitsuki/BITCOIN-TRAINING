@@ -76,7 +76,7 @@
 
 | Attribute | Value |
 |---|---|
-| Framework | Next.js 14 (App Router) |
+| Framework | Next.js 15 (App Router) |
 | Language | TypeScript |
 | Port | 3000 |
 | Role | Rendering the UI, accepting user actions, calling contracts |
@@ -271,7 +271,7 @@ Each service's output is saved in `.launcher-logs/`. Every service listens only 
 
 | Technology | Reason for choosing it |
 |---|---|
-| **Next.js 14** | The App Router cleanly separates server and client. Latest React features are available |
+| **Next.js 15** | The App Router cleanly separates server and client. Latest React features are available |
 | **wagmi v2** | The industry-standard library for Ethereum wallet connection. TypeScript type-safe |
 | **RainbowKit** | The MetaMask connection UI takes a few lines. WalletConnect support covers many wallets |
 | **FastAPI** | Python-based, fast, async-capable, auto-generates API docs |

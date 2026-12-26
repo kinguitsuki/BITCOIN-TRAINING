@@ -73,7 +73,7 @@
 
 | 属性 | 値 |
 |---|---|
-| フレームワーク | Next.js 14 (App Router) |
+| フレームワーク | Next.js 15 (App Router) |
 | 言語 | TypeScript |
 | 起動ポート | 3000 |
 | 役割 | UI表示・ユーザー操作の受付・コントラクト呼び出し |
@@ -268,7 +268,7 @@ launcher.py 実行
 
 | 技術 | 選定理由 |
 |---|---|
-| **Next.js 14** | App Router でサーバー/クライアントを明確に分離。最新のReact機能が使える |
+| **Next.js 15** | App Router でサーバー/クライアントを明確に分離。最新のReact機能が使える |
 | **wagmi v2** | Ethereumウォレット接続の業界標準ライブラリ。TypeScript型安全 |
 | **RainbowKit** | MetaMask接続UIを数行で実装できる。WalletConnect対応で多ウォレット対応 |
 | **FastAPI** | Python製で高速・非同期対応・自動APIドキュメント生成 |

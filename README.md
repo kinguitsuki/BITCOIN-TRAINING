@@ -52,8 +52,8 @@ python scripts/make_param_figures.py   # 測定結果を図にする(matplotlib 
 - SPV の検証(`spv_verify()`)は、ジェネシスまでのヘッダの連鎖・難易度・PoW と、取引の包含を確かめます。時刻の規則と、複数の鎖から最も仕事量の多いものを選ぶことは含みません(呼び出し側の役目)。
 
 **フロントエンドの既知の脆弱性(未解消)**
-- Next.js は 14 系の最新版(14.2.35)ですが、その後に公開された脆弱性の修正は 14 系に出ていません。2026-12-26 の `npm audit` は、間接的な依存も含めて 36 件(critical 1、high 24、moderate 11)です。critical は Next.js 自体で、認証なしのリモートコード実行(Windows で動かすサーバーが対象のものを含む)が載っています。
-- 解消には Next.js 15 系以上への更新が必要で、**まだ行っていません**。`npm run dev` と `npm start` は `127.0.0.1` だけで待ち受けます。自分の PC での学習用に限り、外部に公開しないでください。
+- Next.js は 15 系(15.5.31)に更新しました(React 19)。以前の 14.2.35 にあった critical(認証なしのリモートコード実行を含む)は解消しています。2026-12-26 の `npm audit` は、間接的な依存も含めて 31 件(critical 0、high 19、moderate 12)です。残りの大半は、ウォレット接続ライブラリ(wagmi・RainbowKit・WalletConnect 系)の間接依存で、Next.js 自体は moderate が残っています。更新後に確認したのは `tsc --noEmit` と `next build` の成功までで、画面の実機操作は確認していません。
+- 残る脆弱性は、ウォレット側の依存の更新待ちです。`npm run dev` と `npm start` は `127.0.0.1` だけで待ち受けます。自分の PC での学習用に限り、外部に公開しないでください。
 
 **確認した環境の範囲**
 - Hardhat のテスト(`blockchain/test/`)は **GitHub Actions(Ubuntu、Node 22)でだけ**実行して通ることを確認しています。作者の PC(Windows)ではネイティブモジュールがブロックされ、動かせていません。
@@ -125,7 +125,7 @@ BITCOIN-TRAINING/
 │   │   └── TokenFactory.sol    トークン生成ファクトリー
 │   └── scripts/deploy.js
 ├── backend/                 ← FastAPI（Hardhatのプロキシ + WebSocket）
-├── frontend/                ← Next.js 14（UIすべて）
+├── frontend/                ← Next.js 15（UIすべて）
 │   └── src/
 │       ├── components/      ← BlockVisualizer / TokenFactory / Mining / UTXO
 │       ├── app/             ← ページ（/ / /ethereum / /bitcoin）
@@ -139,7 +139,7 @@ BITCOIN-TRAINING/
 ## 技術スタック
 
 ```
-Frontend:  Next.js 14 + wagmi v2 + RainbowKit + Framer Motion
+Frontend:  Next.js 15 + wagmi v2 + RainbowKit + Framer Motion
 Backend:   FastAPI + web3.py + WebSocket
 Chain:     Hardhat (local) / Sepolia (testnet)
 Contracts: Solidity 0.8.24 + OpenZeppelin v5
