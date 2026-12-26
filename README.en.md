@@ -37,16 +37,27 @@ How the parameters behave (difficulty, maturity, confirmations, attacker share, 
 ```bash
 python scripts/demo_minibtc.py     # Mine → send → reject a double spend → halving
 pip install -r requirements-dev.txt
-pytest tests                       # 110 tests (without fastapi, the 7 backend tests are skipped; matplotlib is only for regenerating figures)
+pytest tests                       # 121 tests (without fastapi, the 7 backend tests are skipped; matplotlib is only for regenerating figures)
 python scripts/measure_params.py       # Re-measure how the parameters behave (standard library only)
 python scripts/make_param_figures.py   # Turn the measurements into figures (needs matplotlib)
 ```
 
 **A bug that was found (fixed)**: In `TokenFactory.createToken`, the initial supply of the issued token stayed in the Factory instead of going to the creator, and could not be moved. I reproduced it on geth and verified it after the fix ([details](docs/en/05_ETHEREUM_CHAIN_SETUP.md#bug-found-while-writing-the-guide-fixed)).
 
-**Limits**: The mini Bitcoin is not compatible with the real network. P2P, the script language, a block size limit, binding signatures to the block (witness commitment), fee-based transaction replacement (RBF), and persistence are left out ([what was left out](docs/en/06_BITCOIN_FROM_SCRATCH.md#what-was-left-out-differences-from-the-real-thing)). Reward maturity (100 blocks) and the timestamp rules (median of the last 11 blocks, at most 2 hours ahead) are implemented. The Hardhat tests (`blockchain/test/`) cannot run on the author's PC (a native module is blocked), but they run and pass on GitHub Actions (Node 22).
+### Limitations and what is not verified
 
-**Security note**: The frontend's Next.js is the latest release of the 14 line (14.2.35, published 2025-12-11), but fixes for later vulnerabilities have not been released for 14, so critical / high findings remain in `npm audit`. Resolving them requires upgrading to 15 or later, which is recommended but not done yet. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
+**Mini Bitcoin (`minibtc/`, `papers/`)**
+- It is not compatible with the real network. P2P, the script language, a block size limit, binding signatures to the block (witness commitment), fee-based transaction replacement (RBF), and persistence are left out ([what was left out](docs/en/06_BITCOIN_FROM_SCRATCH.md#what-was-left-out-differences-from-the-real-thing)).
+- Reward maturity (100 blocks) and the timestamp rules (median of the last 11 blocks, at most 2 hours ahead) are implemented.
+- SPV verification (`spv_verify()`) checks the header links back to genesis, the difficulty, the PoW, and the inclusion of the transaction. It does not check the timestamp rules or choose the chain with the most work among several; that is up to the caller.
+
+**Known frontend vulnerabilities (not resolved)**
+- Next.js is the latest release of the 14 line (14.2.35), but fixes for vulnerabilities disclosed since then have not been released for 14. On 2026-12-26, `npm audit` reported 36 findings including transitive dependencies (1 critical, 24 high, 11 moderate). The critical one is Next.js itself, with advisories for unauthenticated remote code execution (including one that affects servers hosted on Windows).
+- Resolving them requires upgrading to Next.js 15 or later, which is **not done yet**. `npm run dev` and `npm start` listen only on `127.0.0.1`. Use this only for learning on your own PC, and do not expose it externally.
+
+**Where things were tested**
+- The Hardhat tests (`blockchain/test/`) have been run and seen to pass **only on GitHub Actions (Ubuntu, Node 22)**. They cannot run on the author's PC (Windows) because a native module is blocked.
+- The frontend CI only type-checks and builds; there are no automated UI tests.
 
 ## Documentation
 

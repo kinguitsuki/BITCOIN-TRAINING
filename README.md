@@ -37,16 +37,27 @@ Ethereum（ERC-20 / Hardhat）と Bitcoin（UTXO / マイニング）を**視覚
 ```bash
 python scripts/demo_minibtc.py     # 採掘 → 送金 → 二重支払いの拒否 → 半減期
 pip install -r requirements-dev.txt
-pytest tests                       # 110 件(fastapi が無いと backend の 7 件はスキップ。matplotlib は図の再生成のみ)
+pytest tests                       # 121 件(fastapi が無いと backend の 7 件はスキップ。matplotlib は図の再生成のみ)
 python scripts/measure_params.py       # パラメータの効き方を測り直す(標準ライブラリだけ)
 python scripts/make_param_figures.py   # 測定結果を図にする(matplotlib が必要)
 ```
 
 **見つかった不具合(修正済み)**: `TokenFactory.createToken` で、発行したトークンの初期発行分が作成者ではなく Factory に残り、動かせなくなっていました。geth 上で再現し、修正後に確認しています([詳細](docs/05_ETHEREUM_CHAIN_SETUP.md#手順書づくりで見つかった不具合修正済み))。
 
-**限界**: ミニ Bitcoin は本物のネットワークと互換性がありません。P2P、スクリプト言語、ブロックサイズの上限、署名のブロックへの結び付け(witness commitment)、手数料による取引の置き換え(RBF)、永続化は省略しています([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。報酬の成熟(100 ブロック)と時刻の規則(直近 11 ブロックの中央値、2 時間先まで)は実装しています。Hardhat のテスト(`blockchain/test/`)は、作者の PC ではネイティブモジュールがブロックされて動かせず、GitHub Actions(Node 22)で実行して通ることを確認しています。
+### 制限事項と未検証のこと
 
-**セキュリティ上の注意**: フロントエンドの Next.js は 14 系の最新版(14.2.35、2025-12-11 公開)ですが、それ以降の脆弱性の修正は 14 系に出ておらず、`npm audit` で critical / high が残ります(解消には 15 系以上への更新が必要)。自分の PC(`127.0.0.1`)での学習用に限り、外部に公開しないでください。
+**ミニ Bitcoin(`minibtc/`、`papers/`)**
+- 本物のネットワークと互換性がありません。P2P、スクリプト言語、ブロックサイズの上限、署名のブロックへの結び付け(witness commitment)、手数料による取引の置き換え(RBF)、永続化は省略しています([省略したこと](docs/06_BITCOIN_FROM_SCRATCH.md#省略したこと本物との違い))。
+- 報酬の成熟(100 ブロック)と時刻の規則(直近 11 ブロックの中央値、2 時間先まで)は実装しています。
+- SPV の検証(`spv_verify()`)は、ジェネシスまでのヘッダの連鎖・難易度・PoW と、取引の包含を確かめます。時刻の規則と、複数の鎖から最も仕事量の多いものを選ぶことは含みません(呼び出し側の役目)。
+
+**フロントエンドの既知の脆弱性(未解消)**
+- Next.js は 14 系の最新版(14.2.35)ですが、その後に公開された脆弱性の修正は 14 系に出ていません。2026-12-26 の `npm audit` は、間接的な依存も含めて 36 件(critical 1、high 24、moderate 11)です。critical は Next.js 自体で、認証なしのリモートコード実行(Windows で動かすサーバーが対象のものを含む)が載っています。
+- 解消には Next.js 15 系以上への更新が必要で、**まだ行っていません**。`npm run dev` と `npm start` は `127.0.0.1` だけで待ち受けます。自分の PC での学習用に限り、外部に公開しないでください。
+
+**確認した環境の範囲**
+- Hardhat のテスト(`blockchain/test/`)は **GitHub Actions(Ubuntu、Node 22)でだけ**実行して通ることを確認しています。作者の PC(Windows)ではネイティブモジュールがブロックされ、動かせていません。
+- フロントエンドの CI は型検査とビルドだけで、画面の自動テストはありません。
 
 ## ドキュメント
 
